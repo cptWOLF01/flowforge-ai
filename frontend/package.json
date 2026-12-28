@@ -1,0 +1,37 @@
+{
+  "name": "flowforge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run src",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "react": "19",
+    "react-dom": "19",
+    "react-router-dom": "7",
+    "zustand": "5",
+    "@tanstack/react-query": "5",
+    "@xyflow/react": "12",
+    "react-hook-form": "7",
+    "zod": "4",
+    "lucide-react": "0.545.0",
+    "@fontsource-variable/inter": "5",
+    "@fontsource/jetbrains-mono": "5"
+  },
+  "devDependencies": {
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "@vitejs/plugin-react": "5",
+    "vite": "7",
+    "typescript": "5.9",
+    "tailwindcss": "4",
+    "@tailwindcss/vite": "4",
+    "vitest": "4",
+    "@testing-library/react": "16",
+    "@playwright/test": "1",
+    "jsdom": "27"
+  }
+}

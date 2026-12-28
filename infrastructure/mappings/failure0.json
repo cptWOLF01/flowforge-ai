@@ -1,0 +1,1 @@
+{"scenarioName":"Retry","requiredScenarioState":"Started","newScenarioState":"Again","request":{"method":"GET","url":"/fail"},"response":{"status":503,"jsonBody":{"recovered":false}}}

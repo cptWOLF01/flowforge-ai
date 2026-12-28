@@ -1,0 +1,513 @@
+[
+  {
+    "schemaVersion": 1,
+    "name": "API data processing",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "MANUAL_TRIGGER",
+        "config": {},
+        "position": {
+          "x": 60,
+          "y": 150
+        }
+      },
+      {
+        "id": "n1",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 150
+        }
+      },
+      {
+        "id": "n2",
+        "type": "JSON_MAPPER",
+        "config": {
+          "fields": {
+            "jobs": "{{n1.body.items}}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 150
+        }
+      },
+      {
+        "id": "n3",
+        "type": "FILTER",
+        "config": {
+          "left": "{{n1.statusCode}}",
+          "operator": "eq",
+          "right": 200
+        },
+        "position": {
+          "x": 810,
+          "y": 150
+        }
+      },
+      {
+        "id": "n4",
+        "type": "LOG",
+        "config": {},
+        "position": {
+          "x": 1060,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "success"
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "name": "GitHub automation",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "WEBHOOK_TRIGGER",
+        "config": {},
+        "position": {
+          "x": 60,
+          "y": 150
+        }
+      },
+      {
+        "id": "n1",
+        "type": "VALIDATION",
+        "config": {
+          "left": "{{trigger.action}}",
+          "operator": "exists"
+        },
+        "position": {
+          "x": 310,
+          "y": 150
+        }
+      },
+      {
+        "id": "n2",
+        "type": "IF",
+        "config": {
+          "left": "{{trigger.action}}",
+          "operator": "eq",
+          "right": "opened"
+        },
+        "position": {
+          "x": 560,
+          "y": 150
+        }
+      },
+      {
+        "id": "n3",
+        "type": "DISCORD_WEBHOOK",
+        "config": {
+          "text": "Issue opened"
+        },
+        "position": {
+          "x": 810,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "true"
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "name": "Job alerts",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "SCHEDULED_TRIGGER",
+        "config": {
+          "zone": "Asia/Kolkata",
+          "cron": "0 0 9 * * ?",
+          "misfire": "SKIP"
+        },
+        "position": {
+          "x": 60,
+          "y": 150
+        }
+      },
+      {
+        "id": "n1",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 150
+        }
+      },
+      {
+        "id": "n2",
+        "type": "ARRAY_FILTER",
+        "config": {
+          "items": "{{n1.body.items}}",
+          "key": "location",
+          "operator": "eq",
+          "right": "Pune"
+        },
+        "position": {
+          "x": 560,
+          "y": 150
+        }
+      },
+      {
+        "id": "n3",
+        "type": "REMOVE_DUPLICATES",
+        "config": {
+          "items": "{{input.items}}"
+        },
+        "position": {
+          "x": 810,
+          "y": 150
+        }
+      },
+      {
+        "id": "n4",
+        "type": "SMTP_EMAIL",
+        "config": {
+          "to": "demo@example.org",
+          "subject": "Java jobs",
+          "text": "New roles: {{input.items}}"
+        },
+        "position": {
+          "x": 1060,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e3",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "success"
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "name": "Customer registration",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "WEBHOOK_TRIGGER",
+        "config": {},
+        "position": {
+          "x": 60,
+          "y": 150
+        }
+      },
+      {
+        "id": "n1",
+        "type": "VALIDATION",
+        "config": {
+          "left": "{{trigger.email}}",
+          "operator": "contains",
+          "right": "@"
+        },
+        "position": {
+          "x": 310,
+          "y": 150
+        }
+      },
+      {
+        "id": "n2",
+        "type": "POSTGRES_INSERT",
+        "config": {
+          "email": "{{trigger.email}}"
+        },
+        "position": {
+          "x": 560,
+          "y": 150
+        }
+      },
+      {
+        "id": "n3",
+        "type": "SMTP_EMAIL",
+        "config": {
+          "to": "{{trigger.email}}",
+          "text": "Thanks for joining",
+          "subject": "Welcome"
+        },
+        "position": {
+          "x": 810,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "success"
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "name": "Parallel report",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "MANUAL_TRIGGER",
+        "config": {},
+        "position": {
+          "x": 60,
+          "y": 200
+        }
+      },
+      {
+        "id": "n1",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 60
+        }
+      },
+      {
+        "id": "n2",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 200
+        }
+      },
+      {
+        "id": "n3",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 340
+        }
+      },
+      {
+        "id": "n4",
+        "type": "MERGE",
+        "config": {
+          "join": "ALL_ACTIVE"
+        },
+        "position": {
+          "x": 560,
+          "y": 200
+        }
+      },
+      {
+        "id": "n5",
+        "type": "TEXT_FORMATTER",
+        "config": {
+          "text": "Report: {{input}}"
+        },
+        "position": {
+          "x": 810,
+          "y": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "trigger",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "trigger",
+        "target": "n3",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e3",
+        "source": "n1",
+        "target": "n4",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e4",
+        "source": "n2",
+        "target": "n4",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e5",
+        "source": "n3",
+        "target": "n4",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e6",
+        "source": "n4",
+        "target": "n5",
+        "sourceHandle": "success"
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "name": "Failure recovery",
+    "nodes": [
+      {
+        "id": "trigger",
+        "type": "MANUAL_TRIGGER",
+        "config": {},
+        "position": {
+          "x": 60,
+          "y": 150
+        }
+      },
+      {
+        "id": "n1",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/jobs",
+          "method": "GET"
+        },
+        "position": {
+          "x": 310,
+          "y": 150
+        }
+      },
+      {
+        "id": "n2",
+        "type": "HTTP_REQUEST",
+        "config": {
+          "url": "http://mock:8080/fail",
+          "method": "GET"
+        },
+        "position": {
+          "x": 560,
+          "y": 150
+        }
+      },
+      {
+        "id": "n3",
+        "type": "LOG",
+        "config": {},
+        "position": {
+          "x": 810,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "source": "trigger",
+        "target": "n1",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e1",
+        "source": "n1",
+        "target": "n2",
+        "sourceHandle": "success"
+      },
+      {
+        "id": "e2",
+        "source": "n2",
+        "target": "n3",
+        "sourceHandle": "success"
+      }
+    ]
+  }
+]

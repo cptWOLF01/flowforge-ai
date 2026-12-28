@@ -1,0 +1,98 @@
+x-app: &app
+  build: ./backend
+  image: flowforge-java
+  volumes: [keys:/run/forge:ro]
+  depends_on:
+    db: {condition: service_healthy}
+  environment: &env
+    DB_URL: jdbc:postgresql://db:5432/forge
+    SECURE_COOKIES: "false"
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+services:
+  init:
+    image: postgres:17-alpine
+    volumes: [keys:/keys, database_auth:/database, sample_auth:/sample, metrics_auth:/metrics]
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        umask 077
+        for k in DB_PASSWORD MASTER_KEY DEMO_PASSWORD METRICS_TOKEN; do
+          test -s /keys/$$k || head -c 32 /dev/urandom | base64 > /keys/$$k
+        done
+        test -s /metrics/GRAFANA_PASSWORD || head -c 32 /dev/urandom | base64 > /metrics/GRAFANA_PASSWORD
+        cp /keys/DB_PASSWORD /database/
+        cp /keys/DEMO_PASSWORD /sample/
+        cp /keys/METRICS_TOKEN /metrics/
+        chmod 644 /keys/* /database/* /sample/* /metrics/*
+  db:
+    image: postgres:17-alpine
+    depends_on: {init: {condition: service_completed_successfully}}
+    volumes: [database_auth:/run/forge:ro, data:/var/lib/postgresql/data]
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_PASSWORD_FILE: /run/forge/DB_PASSWORD
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U forge]
+      interval: 3s
+      retries: 30
+  api:
+    <<: *app
+    environment:
+      <<: *env
+      SPRING_PROFILES_ACTIVE: api,demo
+  worker:
+    <<: *app
+    build: !reset null
+    depends_on: [api]
+    environment:
+      <<: *env
+      SPRING_PROFILES_ACTIVE: worker,demo
+  web:
+    build: ./frontend
+    depends_on: [api]
+    ports: ["127.0.0.1:8098:80"]
+  mock:
+    image: wiremock/wiremock:3.13.2
+    volumes: [./infrastructure/mappings:/home/wiremock/mappings:ro]
+  mail:
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8026:8025"]
+  demo-db:
+    image: postgres:17-alpine
+    depends_on: {init: {condition: service_completed_successfully}}
+    volumes: [sample_auth:/run/forge:ro, ./infrastructure/demo.sql:/docker-entrypoint-initdb.d/demo.sql:ro]
+    environment:
+      POSTGRES_USER: sample
+      POSTGRES_PASSWORD_FILE: /run/forge/DEMO_PASSWORD
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observe]
+    depends_on: [api,worker]
+    volumes:
+      - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics_auth:/run/forge:ro
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [observe]
+    depends_on: [prometheus]
+    ports: ["127.0.0.1:3010:3000"]
+    volumes:
+      - metrics_auth:/run/forge:ro
+      - ./infrastructure/dashboard.json:/var/lib/grafana/forge/operations.json:ro
+      - ./infrastructure/dashboards.yml:/etc/grafana/provisioning/dashboards/forge.yml:ro
+      - ./infrastructure/grafana.yml:/etc/grafana/provisioning/datasources/forge.yml:ro
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/forge/GRAFANA_PASSWORD
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+  redis:
+    image: redis:7-alpine
+    profiles: [scale]
+  rabbit:
+    image: rabbitmq:4-alpine
+    profiles: [scale]
+volumes:
+  database_auth:
+  sample_auth:
+  metrics_auth:
+  keys:
+  data:

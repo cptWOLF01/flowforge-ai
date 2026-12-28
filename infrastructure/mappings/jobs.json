@@ -1,0 +1,1 @@
+{"request":{"method":"GET","url":"/jobs"},"response":{"status":200,"jsonBody":{"items":[{"title":"Java engineer","location":"Pune"},{"title":"Java engineer","location":"Pune"},{"title":"Designer","location":"Delhi"}]}}}

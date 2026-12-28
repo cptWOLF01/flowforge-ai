@@ -1,0 +1,10 @@
+services:
+  api:
+    deploy:
+      replicas: 2
+  worker:
+    deploy:
+      replicas: 2
+  web:
+    volumes:
+      - ./infrastructure/balanced.conf:/etc/nginx/conf.d/default.conf:ro

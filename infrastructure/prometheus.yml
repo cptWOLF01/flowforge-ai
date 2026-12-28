@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: forge
+    metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /run/forge/METRICS_TOKEN
+    static_configs:
+      - targets: ['api:8080','worker:8080']
