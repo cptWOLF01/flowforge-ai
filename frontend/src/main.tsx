@@ -40,6 +40,7 @@ import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono";
 import "@xyflow/react/dist/style.css";
 import "./style.css";
+import "./diagram.css";
 
 const links = [
   ["dashboard", "Overview", LayoutDashboard],

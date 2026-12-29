@@ -37,11 +37,19 @@ test("Build a graph by dragging and connecting, publish and restore", async ({
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Publish" }).click();
   await page.getByRole("button", { name: "v1", exact: true }).click();
+  await page.getByRole("button", { name: "Compare" }).click();
+  await expect(page.getByText("No changes since publication")).toBeVisible();
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(
     page.getByRole("button", { name: "v2", exact: true }),
   ).toBeVisible();
   await page.getByTitle("Back to workflows").click();
+  await page.getByLabel("Find workflow").fill("missing-unique-search");
+  await expect(page.getByText("No matching results")).toBeVisible();
+  await page.getByLabel("Find workflow").clear();
+  await page.getByLabel("Filter status").selectOption("INACTIVE");
+  await page.getByRole("button", { name: "Newest first" }).click();
+  await expect(page.getByTitle("Duplicate")).toBeVisible();
   await page.getByTitle("Sign out").click();
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(password);

@@ -33,4 +33,9 @@ test("Register, edit, publish, run and inspect a workflow", async ({
   await page.screenshot({ path: "test-results/run.png" });
   await page.getByText("Inspect run").click();
   await expect(page.locator("h1")).toContainText("Processing demo");
+  await page.getByRole("link", { name: "Executions", exact: true }).click();
+  await page.getByLabel("Filter status").selectOption("FAILED");
+  await expect(page.getByText("No matching results")).toBeVisible();
+  await page.getByLabel("Filter status").selectOption("SUCCEEDED");
+  await expect(page.getByText("Processing demo")).toBeVisible();
 });

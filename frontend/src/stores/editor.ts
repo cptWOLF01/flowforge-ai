@@ -49,6 +49,11 @@ export function arrange(g: Graph) {
         e.target,
         Math.max(levels.get(e.target) || 0, (levels.get(e.source) || 0) + 1),
       );
+  const counts = Object.groupBy(g.nodes, (n) => levels.get(n.id) || 0);
+  const height = Math.max(
+    1,
+    ...Object.values(counts).map((col) => col!.length),
+  );
   const rows: Record<number, number> = {};
   return {
     ...g,
@@ -56,7 +61,13 @@ export function arrange(g: Graph) {
       const col = levels.get(n.id) || 0;
       const row = rows[col] || 0;
       rows[col] = row + 1;
-      return { ...n, position: { x: 60 + col * 270, y: 140 + row * 130 } };
+      return {
+        ...n,
+        position: {
+          x: 60 + col * 324,
+          y: 100 + (height - counts[col]!.length) * 105 + row * 210,
+        },
+      };
     }),
   };
 }

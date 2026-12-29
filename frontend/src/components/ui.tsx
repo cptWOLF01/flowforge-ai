@@ -2,6 +2,11 @@ import { useState, useEffect, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Workflow,
+  ShieldCheck,
+  ListFilter,
+  ScrollText,
+  Timer,
+  Hash,
   Globe,
   MousePointer2,
   GitBranch,
@@ -23,8 +28,14 @@ import {
   PauseCircle,
 } from "lucide-react";
 import { label, pretty, type Row } from "../api";
-export function Glyph({ type }: { type: string }) {
-  const [Icon, color] = type.includes("TRIGGER")
+export function symbolFor(type: string): [typeof Workflow, string] {
+  if (type === "SLACK_WEBHOOK") return [Hash, "sky"];
+  if (type === "VALIDATION") return [ShieldCheck, "sky"];
+  if (type === "LOG") return [ScrollText, "slate"];
+  if (type === "DELAY") return [Timer, "amber"];
+  if (type === "ARRAY_FILTER" || type === "FILTER")
+    return [ListFilter, "amber"];
+  return type.includes("TRIGGER")
     ? [
         type === "MANUAL_TRIGGER"
           ? MousePointer2
@@ -54,6 +65,9 @@ export function Glyph({ type }: { type: string }) {
                       ].includes(type)
                     ? [Sparkles, "mint"]
                     : [Braces, "slate"];
+}
+export function Glyph({ type }: { type: string }) {
+  const [Icon, color] = symbolFor(type);
   return (
     <span className={"glyph " + color}>
       <Icon size={18} />

@@ -1,18 +1,16 @@
+import { Lanes, example, wires, edgeTypes, nodeTypes } from "./Diagram";
+import { X } from "lucide-react";
 import { useEffect, useState, useRef, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useLocation } from "react-router-dom";
 import {
   ReactFlow,
   ReactFlowProvider,
-  MiniMap,
   Background,
   Controls,
-  Handle,
-  Position,
   applyNodeChanges,
   addEdge,
   useReactFlow,
-  type NodeProps,
-  type Node,
+  useStore,
 } from "@xyflow/react";
 import {
   ArrowLeft,
@@ -48,50 +46,8 @@ import {
 import { Badge, Glyph, Modal, JsonField } from "../components/ui";
 import { useEditor, upstream, arrange } from "../stores/editor";
 import { useRun, Inspect } from "./Run";
+import { OverviewMap } from "./OverviewMap";
 
-function Block({ data, selected }: NodeProps<Node<Row>>) {
-  const t = data.type,
-    ports =
-      t === "IF"
-        ? ["true", "false"]
-        : t === "SWITCH"
-          ? [
-              ...(Array.isArray(data.config.cases) ? data.config.cases : []),
-              "default",
-            ]
-          : ["success"];
-  if (!t.endsWith("_TRIGGER") && t !== "STOP") ports.push("error");
-  return (
-    <div
-      className={"block " + (selected ? "chosen " : "") + (data.state || "")}
-    >
-      {!t.endsWith("_TRIGGER") && (
-        <Handle type="target" position={Position.Left} />
-      )}
-      <Glyph type={t} />
-      <div>
-        <strong>{label(t)}</strong>
-        <code>{data.id}</code>
-      </div>
-      {data.state && <Badge status={data.state} />}
-      {t !== "STOP" &&
-        ports.map((p: string, i: number) => (
-          <Handle
-            title={String(p)}
-            key={p}
-            id={String(p)}
-            type="source"
-            position={Position.Right}
-            style={{
-              top: (100 * (i + 1)) / (ports.length + 1) + "%",
-              background: p === "error" ? "#e67662" : "#0eab94",
-            }}
-          />
-        ))}
-    </div>
-  );
-}
-const nodeTypes = { block: Block };
 const uid = () => "n" + crypto.randomUUID().slice(0, 7);
 export function Editor({ theme }: { theme: ReactNode }) {
   const { id } = useParams();
@@ -109,6 +65,7 @@ export function Editor({ theme }: { theme: ReactNode }) {
   );
 }
 function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
+  const modelSample = useLocation().state?.modelSample;
   const base = "workflows/" + initial.id;
   const { data: catalog = {} } = useData<Row>("nodes");
   const { graph: g, edit, reset, undo, redo, past, future } = useEditor();
@@ -122,13 +79,25 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
     [modal, open] = useState(""),
     [run, track] = useState(""),
     [bottom, expand] = useState(false),
-    [sample, input] = useState<Row>({
-      trigger: { value: true, email: "demo@example.org", action: "opened" },
-      mocks: {},
+    [sample, input] = useState<Row>(() => example(initial.draft, modelSample)),
+    [live, setLive] = useState<Row>({
+      trigger: initial.draft.nodes.some(
+        (n: Row) => n.config.url === "http://mock:8080/tickets/cancel",
+      )
+        ? { ticketId: "DEMO-1001", confirm: false }
+        : initial.draft.nodes.some(
+              (n: Row) => n.config.left === "{{trigger.sizeBytes}}",
+            )
+          ? { fileName: "report.csv", sizeBytes: 1024 }
+          : { value: true, email: "demo@example.org", action: "opened" },
     }),
+    [sampleKey, resetSample] = useState(0),
     [version, publish] = useState(initial.published),
     [active, activate] = useState(initial.status === "ACTIVE");
+  const testing = modal === "Simulate" || modal === "Test node";
   const flow = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
   const { data: r } = useRun(run);
   const clipboard = useRef<Graph | undefined>(undefined);
   const node = g.nodes.find((n) => n.id === selected[0]);
@@ -234,13 +203,18 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
   });
   useEffect(() => {
     if (ready) {
-      const timer = setTimeout(
-        () => flow.fitView({ maxZoom: 1, duration: 200, padding: 0.12 }),
-        100,
+      // Fit once after the inspector resizes the canvas. A tween moves ports
+      // underneath a pointer that has already started connecting two nodes.
+      const frame = requestAnimationFrame(() =>
+        flow.fitView({ maxZoom: 1, padding: 0.12 }),
       );
-      return () => clearTimeout(timer);
+      return () => cancelAnimationFrame(frame);
     }
-  }, [!!node, ready]);
+  }, [width, height, ready]);
+  const [replay, setReplay] = useState(false);
+  useEffect(() => {
+    setReplay(false);
+  }, [run, g]);
   const [edgeSelection, setEdgeSelection] = useState<string[]>([]);
   if (!ready) return null;
   function add(
@@ -269,7 +243,7 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
     const id = uid();
     edit({ ...g, nodes: [...g.nodes, { id, type, config, position }] });
     select([id]);
-    setTimeout(() => flow.fitView({ duration: 250, maxZoom: 1 }), 75);
+    requestAnimationFrame(() => flow.fitView({ maxZoom: 1, padding: 0.12 }));
   }
   function remove(ids: string[]) {
     const graph = useEditor.getState().graph;
@@ -289,8 +263,8 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
     (t) => catalog[t].group,
   );
   const nodes = g.nodes.map((n) => ({
-    initialWidth: 196,
-    initialHeight: 65,
+    initialWidth: 206,
+    initialHeight: 118,
     id: n.id,
     type: "block",
     position: n.position,
@@ -298,25 +272,27 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
     data: { ...n, state: r?.nodes.find((x: Row) => x.node === n.id)?.status },
   }));
 
-  const edges = g.edges.map((e) => ({
+  const edges = wires(g, r?.nodes, false, replay).map((e) => ({
     ...e,
     selected: edgeSelection.includes(e.id),
-    label: e.sourceHandle !== "success" ? e.sourceHandle : undefined,
-    animated: r?.nodes.some(
-      (x: Row) => x.node === e.target && x.status === "RUNNING",
-    ),
   }));
   const execute = (op: string) =>
     act(async () => {
       await flush();
       if (document.querySelector("textarea.invalid"))
         throw Error("Correct invalid JSON before executing");
-      const res = await post(base + "/" + op, sample);
+      const res = await post(
+        base + "/" + op,
+        op === "simulate" ? sample : live,
+      );
       track(res.id);
-      expand(true);
-      open("");
+      expand(op === "execute");
+      if (op === "execute") open("");
     });
-  const close = () => open("");
+  const close = () => {
+    setReplay(false);
+    open("");
+  };
   return (
     <div className="studio">
       <header className="top">
@@ -436,6 +412,7 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
         >
           <ReactFlow
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             nodes={nodes}
             edges={edges}
             fitView
@@ -493,9 +470,10 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
             }
             onPaneClick={() => select([])}
           >
+            <Lanes graph={g} />
             <Background gap={20} size={1.25} color="var(--dot)" />
-            <Controls />
-            <MiniMap pannable zoomable nodeColor="#24aa9c" />
+            <Controls position="bottom-right" />
+            {!testing && <OverviewMap select={select} />}
           </ReactFlow>
           <div className="tools">
             <button title="Undo" disabled={!past.length} onClick={undo}>
@@ -528,49 +506,129 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
           </div>
           {r && (
             <div className="runflag">
-              {r.simulation ? "Simulation" : "Live"} <Badge status={r.status} />
+              {replay ? "Replay" : r.simulation ? "Simulation" : "Live"}{" "}
+              <Badge status={r.status} />
             </div>
           )}
         </div>
-        {node && catalog[node.type] && (
-          <section className="inspector">
+        {testing ? (
+          <section className="inspector testBench">
             <header>
-              <Glyph type={node.type} />
-              <h3>{label(node.type)}</h3>
-              <button
-                title="Duplicate"
-                onClick={() => {
-                  copy();
-                  paste();
-                }}
-              >
-                <Copy />
-              </button>
-              <button title="Remove node" onClick={() => remove(selected)}>
-                <Trash2 />
+              <FlaskConical />
+              <h3>{modal === "Simulate" ? "Test workflow" : "Test node"}</h3>
+              <button aria-label="Close test panel" onClick={close}>
+                <X />
               </button>
             </header>
-            <code>{node.id}</code>
-            <Config
-              key={node.id}
-              node={node}
-              def={catalog[node.type]}
-              change={(config) =>
-                edit({
-                  ...g,
-                  nodes: g.nodes.map((n) =>
-                    n === node ? { ...n, config } : n,
-                  ),
-                })
-              }
-              run={r}
-            />
-            <button onClick={() => open("Test node")}>
-              <FlaskConical />
-              Test node
-            </button>
-            {step && <Inspect node={step} />}
+            <small>Simulation only · External actions are mocked.</small>
+            <div className="testBar">
+              <h4>Test input</h4>
+              <button
+                onClick={() => {
+                  input(example(g, modelSample));
+                  resetSample(sampleKey + 1);
+                }}
+              >
+                Load example
+              </button>
+            </div>
+            <JsonField key={sampleKey} value={sample} change={input} />
+            {modal === "Test node" ? (
+              node ? (
+                <TestNode key={node.id} node={node} sample={sample} />
+              ) : (
+                <p>Select a node to test.</p>
+              )
+            ) : (
+              <>
+                <button className="primary" onClick={() => execute("simulate")}>
+                  Start simulation
+                </button>
+                {r?.simulation && (
+                  <>
+                    <div className="testBar">
+                      <h4>Last simulation</h4>
+                      {["SUCCEEDED", "FAILED"].includes(r.status) && (
+                        <button
+                          aria-pressed={replay}
+                          onClick={() => setReplay(!replay)}
+                        >
+                          {replay ? "Stop replay" : "Replay flow"}
+                        </button>
+                      )}
+                    </div>
+                    <Badge status={r.status} />
+                    {r.nodes.map((x: Row) => (
+                      <button
+                        key={x.node}
+                        className={"testStep " + (x === step ? "picked" : "")}
+                        onClick={() => {
+                          select([x.node]);
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector(".testBench .resultDetail")
+                              ?.scrollIntoView({ block: "nearest" }),
+                          );
+                        }}
+                      >
+                        {x.node}
+                        <Badge status={x.status} />
+                      </button>
+                    ))}
+                    {step ? (
+                      <div className="resultDetail">
+                        <Inspect node={step} />
+                      </div>
+                    ) : (
+                      <p>Select a step to inspect its input and output.</p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
           </section>
+        ) : (
+          node &&
+          catalog[node.type] && (
+            <section className="inspector">
+              <header>
+                <Glyph type={node.type} />
+                <h3>{label(node.type)}</h3>
+                <button
+                  title="Duplicate"
+                  onClick={() => {
+                    copy();
+                    paste();
+                  }}
+                >
+                  <Copy />
+                </button>
+                <button title="Remove node" onClick={() => remove(selected)}>
+                  <Trash2 />
+                </button>
+              </header>
+              <code>{node.id}</code>
+              <Config
+                key={node.id}
+                node={node}
+                def={catalog[node.type]}
+                change={(config) =>
+                  edit({
+                    ...g,
+                    nodes: g.nodes.map((n) =>
+                      n === node ? { ...n, config } : n,
+                    ),
+                  })
+                }
+                run={r}
+              />
+              <button onClick={() => open("Test node")}>
+                <FlaskConical />
+                Test node
+              </button>
+              {step && <Inspect node={step} />}
+            </section>
+          )
         )}
       </div>
       <div className="timeline">
@@ -608,7 +666,7 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
           </div>
         )}
       </div>
-      {modal && (
+      {modal && !testing && (
         <Modal title={modal} close={close}>
           {modal === "Settings" ? (
             <div className="actions">
@@ -639,30 +697,46 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
             <Versions base={base} flush={flush} />
           ) : (
             <>
-              <p>
-                {modal === "Run published version"
-                  ? "Live actions will use v" + version + "."
-                  : "Simulation only. Add mock outputs by node ID for each external step."}
-              </p>
-              <JsonField value={sample} change={input} />
-              {modal === "Test node" ? (
-                <TestNode node={node!} sample={sample} />
-              ) : (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    execute(modal === "Simulate" ? "simulate" : "execute")
-                  }
-                >
-                  Start {modal === "Simulate" ? "simulation" : "run"}
-                </button>
-              )}
+              <p>Live actions will use v{version}.</p>
+              <JsonField value={live} change={setLive} />
+              <button className="primary" onClick={() => execute("execute")}>
+                Start run
+              </button>
             </>
           )}
         </Modal>
       )}
     </div>
   );
+}
+function changes(old: Graph, draft: Graph) {
+  const lines: string[] = [];
+  function compare(a: unknown, b: unknown, path: string) {
+    if (a === b) return;
+    if (
+      a &&
+      b &&
+      typeof a === "object" &&
+      typeof b === "object" &&
+      Array.isArray(a) === Array.isArray(b)
+    ) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+        compare((a as Row)[key], (b as Row)[key], path + "." + key);
+    } else
+      lines.push(
+        (a === undefined
+          ? "Added "
+          : b === undefined
+            ? "Removed "
+            : "Changed ") + path,
+      );
+  }
+  const byId = (rows: { id: string }[]) =>
+    Object.fromEntries(rows.map((r) => [r.id, r]));
+  compare(old.name, draft.name, "name");
+  compare(byId(old.nodes), byId(draft.nodes), "nodes");
+  compare(byId(old.edges), byId(draft.edges), "edges");
+  return lines.length ? lines.join("\n") : "No changes since publication";
 }
 function Versions({
   base,
@@ -704,6 +778,7 @@ function Versions({
           </button>
         </div>
       ))}
+      {old && <pre>{changes(old, current)}</pre>}
       {old && (
         <div className="split">
           <div>
@@ -729,7 +804,11 @@ function TestNode({
     <>
       <button
         onClick={() =>
-          act(async () => set(await post("nodes/test", { node, sample })))
+          act(async () => {
+            if (document.querySelector(".testBench textarea.invalid"))
+              throw Error("Correct invalid JSON before testing");
+            set(await post("nodes/test", { node, sample }));
+          })
         }
       >
         Simulate step
@@ -747,6 +826,71 @@ function fieldsOf(value: unknown, prefix = "", depth = 0): string[] {
       return [path, ...fieldsOf(v, path, depth + 1)];
     })
     .slice(0, 35);
+}
+function Mappings({
+  fields,
+  change,
+  paths,
+}: {
+  fields: Row;
+  change: (next: Row) => void;
+  paths: string[];
+}) {
+  const [name, setName] = useState("");
+  const valid = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) && !(name in fields);
+  return (
+    <fieldset>
+      <legend>Output fields</legend>
+      <datalist id="mapping-paths">
+        {paths.map((p) => (
+          <option key={p} value={"{{" + p + "}}"} />
+        ))}
+      </datalist>
+      {Object.entries(fields).map(([key, value]) => (
+        <div key={key}>
+          <label>
+            {key}
+            {typeof value === "string" ? (
+              <input
+                list="mapping-paths"
+                value={value}
+                onChange={(e) => change({ ...fields, [key]: e.target.value })}
+              />
+            ) : (
+              <JsonField
+                value={value}
+                change={(v) => change({ ...fields, [key]: v })}
+              />
+            )}
+          </label>
+          <button
+            onClick={() => {
+              const next = { ...fields };
+              delete next[key];
+              change(next);
+            }}
+          >
+            Remove {key}
+          </button>
+        </div>
+      ))}
+      <input
+        aria-label="New field name"
+        placeholder="Field name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <button
+        disabled={!valid}
+        onClick={() => {
+          change({ ...fields, [name]: "{{input}}" });
+          setName("");
+        }}
+      >
+        Add field
+      </button>
+    </fieldset>
+  );
 }
 function Config({
   node,
@@ -774,6 +918,81 @@ function Config({
   return (
     <>
       <h4>Configuration</h4>
+      {node.type === "JSON_MAPPER" && (
+        <Mappings
+          fields={c.fields ?? {}}
+          change={(v) => set("fields", v)}
+          paths={[
+            "input",
+            "trigger",
+            ...[...upstream(g, node.id)].flatMap((id) => [
+              id,
+              ...fieldsOf(
+                run?.nodes.find((n: Row) => n.node === id)?.output,
+                id,
+              ),
+            ]),
+          ]}
+        />
+      )}
+      {node.type === "SCHEDULED_TRIGGER" && (
+        <>
+          <label>
+            Daily or weekly time
+            <input
+              type="time"
+              value={
+                /^0 \d+ \d+ /.test(c.cron)
+                  ? [c.cron.split(" ")[2], c.cron.split(" ")[1]]
+                      .map((s) => s.padStart(2, "0"))
+                      .join(":")
+                  : ""
+              }
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const [hour, minute] = e.target.value.split(":").map(Number);
+                const day = c.cron?.split(" ")[5];
+                set(
+                  "cron",
+                  "0 " +
+                    minute +
+                    " " +
+                    hour +
+                    (/^(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(day)
+                      ? " ? * " + day
+                      : " * * ?"),
+                );
+              }}
+            />
+          </label>
+          <label>
+            Day
+            <select
+              value={/^0 \d+ \d+ /.test(c.cron) ? c.cron.split(" ")[5] : ""}
+              onChange={(e) => {
+                const time = /^0 \d+ \d+ /.test(c.cron)
+                  ? c.cron.split(" ").slice(0, 3).join(" ")
+                  : "0 0 9";
+                set(
+                  "cron",
+                  time +
+                    (e.target.value === "?"
+                      ? " * * ?"
+                      : " ? * " + e.target.value),
+                );
+              }}
+            >
+              <option disabled value="">
+                Custom
+              </option>
+              <option value="?">Every day</option>
+              {["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
       {node.type === "SCHEDULED_TRIGGER" && (
         <label>
           Repeat
@@ -814,6 +1033,7 @@ function Config({
         </label>
       )}
       {Object.entries({ ...def.defaults, ...c })
+        .filter(([k]) => node.type !== "JSON_MAPPER" || k !== "fields")
         .filter(([k]) => k !== "credentialId" && k !== "maxAttempts")
         .map(([k, v]) => (
           <label key={k}>

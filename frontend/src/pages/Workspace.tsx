@@ -1,5 +1,8 @@
+import { PatternLibrary } from "../features/PatternLibrary";
+import { Diagram, summaries } from "../features/Diagram";
+import { arrange } from "../stores/editor";
 import { useNavigate, Link, useParams } from "react-router-dom";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   Plus,
   Copy,
@@ -28,6 +31,34 @@ import {
 } from "../api";
 import { Glyph, Badge, Modal } from "../components/ui";
 import { Run } from "../features/Run";
+function matchesTemplate(g: Graph, query: string) {
+  const terms = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\b(?:cancel\w*|cancl\w*|cancle\w*)\b/g, "cancel")
+      .replace(/\btickets\b/g, "ticket")
+      .split(/[^a-z0-9]+/)
+      .filter(
+        (t) =>
+          t &&
+          ![
+            "automation",
+            "automate",
+            "of",
+            "a",
+            "the",
+            "for",
+            "workflow",
+            "template",
+            "my",
+            "to",
+          ].includes(t),
+      );
+  const text = terms(
+    [g.name, summaries[g.name], ...g.nodes.map((n) => n.type)].join(" "),
+  ).join(" ");
+  return terms(query).every((term) => text.includes(term));
+}
 export function Workspace({
   page,
   title,
@@ -44,15 +75,65 @@ export function Workspace({
     [preview, show] = useState<Graph>(),
     [warning, warn] = useState(""),
     [index, move] = useState(0);
+  const [description, describe] = useState(""),
+    [provider, choose] = useState("auto"),
+    [local, isLocal] = useState(false),
+    [busy, loading] = useState(false);
+  const [suggestions, suggest] = useState<string[]>([]);
+  const [templateQuery, findTemplate] = useState("");
+  const [libraryQuery, findLibrary] = useState("");
+  const [librarySearch, restartSearch] = useState(0);
+  const fileRequest =
+    /read\s*binary\s*file|move\s*binary\s*data|execute\s*command/i.test(
+      description,
+    );
+  const starterName = fileRequest
+    ? "File metadata validation"
+    : /ticket/i.test(description) && /canc/i.test(description)
+      ? "Ticket cancellation"
+      : "";
+  const starters = useData<Graph[]>(
+    dialog === "Generate draft" && starterName ? "templates" : "",
+  );
+  const starter = starters.data?.find((g) => g.name === starterName);
+  const [modelSample, setModelSample] = useState<Row>();
+  const [issue, setIssue] = useState("");
+  const generation = useRef(0);
+  const availability = useData<{ ready: boolean }>(
+    dialog === "Generate draft" ? "ai/local" : "",
+  );
+  const selectedProvider =
+    provider === "auto" ? (availability.data?.ready ? "qwen" : "") : provider;
+  const [mounted, setMounted] = useState(false);
+  const [status, setStatus] = useState("");
+  const [oldest, setOldest] = useState(false);
+  const list = ["executions", "workflows"].includes(page) && !id;
+  const filters = new URLSearchParams({
+    page: String(index),
+    q,
+    status,
+    oldest: String(oldest),
+  });
   const close = () => {
+    setMounted(false);
     set("");
     show(undefined);
     warn("");
+    describe("");
+    choose("auto");
+    generation.current++;
+    loading(false);
+    setModelSample(undefined);
+    setIssue("");
+    isLocal(false);
+    suggest([]);
   };
   const create = async (graph: Graph) => {
     const row = await post("workflows", graph);
     await refresh();
-    nav("/editor/" + row.id);
+    nav("/editor/" + row.id, {
+      state: modelSample ? { modelSample } : undefined,
+    });
   };
   const path =
     page === "integrations"
@@ -63,8 +144,16 @@ export function Workspace({
           ? ""
           : page;
   const { data, error, isLoading } = useData<any>(
-    path + (["executions", "workflows"].includes(path) ? "?page=" + index : ""),
+    page === "executions" && id ? "" : path + (list ? "?" + filters : ""),
   );
+  const readyTemplates: Graph[] =
+    page === "templates" && Array.isArray(data)
+      ? data.filter((g: Graph) => matchesTemplate(g, templateQuery))
+      : [];
+  const metadata =
+    page === "templates" && Array.isArray(data)
+      ? data.find((g: Graph) => g.name === "File metadata validation")
+      : undefined;
   if (page === "executions" && id)
     return (
       <article>
@@ -161,6 +250,58 @@ export function Workspace({
           </a>
         </section>
       )}
+      {list && (
+        <div className="actions">
+          <input
+            type="search"
+            aria-label="Find workflow"
+            placeholder="Find workflow by name"
+            maxLength={150}
+            value={q}
+            onChange={(e) => {
+              search(e.target.value);
+              move(0);
+            }}
+          />
+          <select
+            aria-label="Filter status"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              move(0);
+            }}
+          >
+            <option value="">All statuses</option>
+            {(page === "workflows"
+              ? ["DRAFT", "ACTIVE", "INACTIVE"]
+              : [
+                  "QUEUED",
+                  "RUNNING",
+                  "WAITING",
+                  "PAUSING",
+                  "PAUSED",
+                  "CANCEL_REQUESTED",
+                  "CANCELLED",
+                  "NEEDS_REVIEW",
+                  "FAILED",
+                  "SUCCEEDED",
+                ]
+            ).map((s) => (
+              <option key={s} value={s}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => {
+              setOldest(!oldest);
+              move(0);
+            }}
+          >
+            {oldest ? "Oldest first" : "Newest first"}
+          </button>
+        </div>
+      )}
       {error && <p role="alert">{error.message}</p>}
       {isLoading && <p>Loading…</p>}
       {data && page === "dashboard" && <Dashboard row={data} />}
@@ -192,35 +333,114 @@ export function Workspace({
         </>
       )}
       {data && page === "templates" && (
-        <div className="cards">
-          {data.map((g: Graph, i: number) => (
-            <section key={i}>
-              <div className="actions">
-                {g.nodes.slice(0, 5).map((n) => (
-                  <Glyph type={n.type} key={n.id} />
-                ))}
-              </div>
-              <h2>{g.name}</h2>
-              <p>
-                {g.nodes.length} steps · {label(g.nodes[0].type)}
-              </p>
-              <button
-                onClick={() => {
+        <>
+          <form
+            className="readySearch"
+            onSubmit={(e) => {
+              e.preventDefault();
+              findLibrary(templateQuery.trim());
+              restartSearch((n) => n + 1);
+              requestAnimationFrame(() =>
+                document
+                  .querySelector(".library")
+                  ?.scrollIntoView({ block: "start" }),
+              );
+            }}
+          >
+            <h2>Ready-made templates</h2>
+            <input
+              type="search"
+              aria-label="Search ready-made templates"
+              maxLength={180}
+              placeholder="Search by task, e.g. ticket cancellation"
+              value={templateQuery}
+              onChange={(e) => findTemplate(e.target.value)}
+            />
+            <small>{readyTemplates.length} available</small>
+            <button type="submit">Search full library</button>
+          </form>
+          {!readyTemplates.length && (
+            <p>
+              No saved template matches. Search the full library for connected
+              drafts and partial starters.
+            </p>
+          )}
+          <div className="cards templateCards">
+            {readyTemplates.map((g: Graph, i: number) => (
+              <section key={i}>
+                <div className="actions">
+                  {g.nodes.slice(0, 5).map((n) => (
+                    <Glyph type={n.type} key={n.id} />
+                  ))}
+                </div>
+                <h2>{g.name}</h2>
+                <p>
+                  {summaries[g.name] ||
+                    g.nodes.map((n) => label(n.type)).join(" → ")}
+                </p>
+                <p>
+                  {g.nodes.length} steps · {label(g.nodes[0].type)}
+                </p>
+                <button
+                  onClick={() => {
+                    set("Preview template");
+                    show(arrange(g));
+                  }}
+                >
+                  Preview <ChevronRight />
+                </button>
+              </section>
+            ))}
+          </div>
+        </>
+      )}
+      {page === "templates" && (
+        <PatternLibrary
+          key={librarySearch}
+          preview={(graph, message) => {
+            set("Preview template");
+            warn(message);
+            show(arrange(graph));
+          }}
+          initialQuery={libraryQuery}
+          onSearch={findLibrary}
+          ready={
+            libraryQuery && Array.isArray(data)
+              ? data
+                  .filter((g: Graph) => matchesTemplate(g, libraryQuery))
+                  .map((g: Graph) => (
+                    <button
+                      key={g.name}
+                      onClick={() => {
+                        set("Preview template");
+                        show(arrange(g));
+                      }}
+                    >
+                      Preview {g.name}
+                    </button>
+                  ))
+              : null
+          }
+          previewMetadata={
+            metadata
+              ? () => {
                   set("Preview template");
-                  show(g);
-                }}
-              >
-                Preview <ChevronRight />
-              </button>
-            </section>
-          ))}
-        </div>
+                  show(arrange(metadata));
+                }
+              : undefined
+          }
+          adapt={(p) => {
+            describe(p);
+            set("Generate draft");
+          }}
+        />
       )}
       {page === "schedules" && <Hooks />}
       {Array.isArray(data) && page !== "templates" && (
         <>
           <section className="table">
-            {!data.length && <Empty />}
+            {!data.length &&
+              (list && (q || status) ? <p>No matching results</p> : <Empty />)}
             {data.map((r: Row, i: number) => (
               <div className="line" key={i}>
                 {page === "workflows" ? (
@@ -321,26 +541,21 @@ export function Workspace({
           close={close}
         >
           {preview ? (
-            <>
-              <h2>{preview.name}</h2>
-              <p>{warning}</p>
-              {preview.nodes.map((n) => (
-                <div className="line" key={n.id}>
-                  <Glyph type={n.type} />
-                  {label(n.type)} <code>{n.id}</code>
-                </div>
-              ))}
-              <details>
-                <summary>Definition</summary>
-                <pre>{pretty(preview)}</pre>
-              </details>
-              <button
-                className="primary"
-                onClick={() => act(() => create(preview))}
-              >
-                Use draft
-              </button>
-            </>
+            <Diagram
+              graph={preview}
+              modelSample={modelSample}
+              suggestions={suggestions}
+              extend={(action) => {
+                describe(description + " then " + action);
+                show(undefined);
+              }}
+              local={local}
+              warning={warning}
+              accept={() => act(() => create(preview))}
+              back={
+                dialog === "Generate draft" ? () => show(undefined) : undefined
+              }
+            />
           ) : (
             <form
               onSubmit={(e) => {
@@ -350,9 +565,31 @@ export function Workspace({
                   if (dialog === "New workflow")
                     return create(blank(String(form.name)));
                   if (dialog === "Generate draft") {
-                    const res = await post("ai/generate", form);
-                    show(res.draft);
-                    warn(res.warning);
+                    if (busy) return;
+                    const token = ++generation.current;
+                    setIssue("");
+                    loading(true);
+                    try {
+                      const res = await post(
+                        "ai/generate",
+                        selectedProvider === "qwen"
+                          ? { prompt: form.prompt, provider: "qwen" }
+                          : form,
+                      );
+                      if (generation.current !== token) return;
+                      setModelSample(res.sample);
+                      show(arrange(res.draft));
+                      isLocal(res.local);
+                      suggest(res.suggestions || []);
+                      warn(res.warning);
+                    } catch (e) {
+                      if (generation.current === token)
+                        setIssue(
+                          e instanceof Error ? e.message : "Generation failed",
+                        );
+                    } finally {
+                      if (generation.current === token) loading(false);
+                    }
                     return;
                   }
                   if (dialog.startsWith("Rotate"))
@@ -368,7 +605,14 @@ export function Workspace({
               }}
             >
               {dialog === "Generate draft" ? (
-                <Generate />
+                <Generate
+                  description={description}
+                  describe={describe}
+                  provider={selectedProvider}
+                  available={!!availability.data?.ready}
+                  busy={busy}
+                  choose={choose}
+                />
               ) : (
                 <>
                   {!dialog.startsWith("Rotate") && (
@@ -390,10 +634,25 @@ export function Workspace({
                         </label>
                       )}
                       <label>
-                        Secret
+                        Source
+                        <select
+                          value={mounted ? "mounted" : "encrypted"}
+                          onChange={(e) =>
+                            setMounted(e.target.value === "mounted")
+                          }
+                        >
+                          <option value="encrypted">Encrypted value</option>
+                          <option value="mounted">
+                            Operator-mounted reference
+                          </option>
+                        </select>
+                      </label>
+                      <label>
+                        {mounted ? "Secret alias" : "Secret"}
                         <input
-                          name="secret"
-                          type="password"
+                          key={String(mounted)}
+                          name={mounted ? "secretRef" : "secret"}
+                          type={mounted ? "text" : "password"}
                           autoComplete="new-password"
                           required
                         />
@@ -402,8 +661,42 @@ export function Workspace({
                   )}
                 </>
               )}
-              <button className="primary">
-                {dialog === "Generate draft" ? "Generate preview" : "Save"}
+              {dialog === "Generate draft" && starter && (
+                <div>
+                  <p>
+                    {fileRequest
+                      ? "Binary file operations and shell commands are unavailable. This template only checks a supplied file size."
+                      : "A ready-made template can simulate cancellation with a demo ticket."}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setModelSample(undefined);
+                      isLocal(false);
+                      suggest([]);
+                      warn("");
+                      setIssue("");
+                      show(arrange(starter));
+                    }}
+                  >
+                    Preview {starter.name}
+                  </button>
+                </div>
+              )}
+              {issue && <p role="alert">{issue}</p>}
+              <button
+                className="primary"
+                disabled={
+                  dialog === "Generate draft" &&
+                  (busy || availability.isLoading)
+                }
+              >
+                {dialog === "Generate draft"
+                  ? busy
+                    ? "Generating…"
+                    : "Generate preview"
+                  : "Save"}
               </button>
             </form>
           )}
@@ -412,7 +705,21 @@ export function Workspace({
     </article>
   );
 }
-function Generate() {
+function Generate({
+  available,
+  busy,
+  description,
+  describe,
+  provider,
+  choose,
+}: {
+  description: string;
+  describe: (v: string) => void;
+  provider: string;
+  choose: (v: string) => void;
+  available: boolean;
+  busy: boolean;
+}) {
   const { data } = useData("credentials");
   return (
     <>
@@ -420,14 +727,26 @@ function Generate() {
         Describe the automation
         <textarea
           name="prompt"
+          readOnly={busy}
+          value={description}
+          onChange={(e) => describe(e.target.value)}
+          maxLength={2999}
           required
-          placeholder="Fetch jobs in Pune and email a summary"
+          placeholder="When a payment event arrives, validate the amount and email a receipt or failure notice."
         />
       </label>
       <label>
         Provider
-        <select name="credentialId">
-          <option value="">Local · Match a starter template</option>
+        <select
+          name="credentialId"
+          disabled={busy}
+          value={provider}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="qwen" disabled={!available}>
+            Qwen3 4B · Local AI{!available ? " (offline)" : ""}
+          </option>
+          <option value="">Local · Pattern-assisted drafts</option>
           {data
             ?.filter((c) => c.destination === "api.openai.com")
             .map((c) => (
@@ -437,6 +756,53 @@ function Generate() {
             ))}
         </select>
       </label>
+      {provider === "qwen" && (
+        <div aria-live="polite">
+          <p>
+            {busy
+              ? "Planning on your computer… This may take a minute."
+              : "Runs on this computer. No API key or matching template needed. Review the generated draft and test it with sample data."}
+          </p>
+          {!busy && (
+            <button
+              type="button"
+              onClick={() =>
+                describe(
+                  "Manual trigger. If the numeric field humidity is above 65, output the text Damp, otherwise output the text Dry. Use a separate text formatter on each branch.",
+                )
+              }
+            >
+              Try a humidity alert
+            </button>
+          )}
+        </div>
+      )}
+      {!provider && (
+        <>
+          <p>
+            Combine a trigger, an optional condition, and actions. Imported
+            structures need a plain-language rewrite for local use. Review each
+            step before publishing.
+          </p>
+          <h4>Try an automation</h4>
+          <div className="actions">
+            {[
+              "Payment status notifications",
+              "Webhook, if amount exceeds 100 then Slack otherwise log",
+              "Daily API report by email",
+              "Webhook to Slack and Discord",
+              "Job alerts in Pune",
+            ].map((p) => (
+              <button key={p} type="button" onClick={() => describe(p)}>
+                {p}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <p>
+        Use sample data only. Leave passwords and API keys out of the prompt.
+      </p>
     </>
   );
 }
