@@ -36,6 +36,9 @@ stateDiagram-v2
  QUEUED --> PAUSED
  RUNNING --> WAITING
  WAITING --> RUNNING
+ RUNNING --> PAUSING
+ PAUSING --> PAUSED
+ PAUSING --> NEEDS_REVIEW
  RUNNING --> PAUSED
  WAITING --> PAUSED
  PAUSED --> RUNNING
@@ -48,9 +51,13 @@ stateDiagram-v2
  RUNNING --> CANCELLED
  WAITING --> CANCELLED
  PAUSED --> CANCELLED
+ RUNNING --> CANCEL_REQUESTED
+ PAUSING --> CANCEL_REQUESTED
+ CANCEL_REQUESTED --> CANCELLED
+ CANCEL_REQUESTED --> NEEDS_REVIEW
  NEEDS_REVIEW --> CANCELLED
 ```
 
-Pause and cancel take effect in one run-locked transaction. The worker may finish an already leased operation during a pause. No new claims start until resume. Cancelling removes outstanding jobs, so a late completion cannot create downstream work. The external operation can still finish. Retrying resets skipped descendants and failed or uncertain steps. Successful steps keep their outputs. Restart creates a fresh execution of the original version and may repeat effects.
+Pause and cancel block new claims under the run lock. With active leases they enter PAUSING or CANCEL_REQUESTED until workers finish or leases expire. Without active work they can settle immediately. Cancellation suppresses downstream work. A lost dispatched write requires [review](RECOVERY.md) before further controls. Retry resumes failed runs and retains successful outputs. Restart creates a fresh execution from a terminal run and may repeat effects.
 
 The worker leases for 45 seconds, renewing every 10. Completion locks the run, verifies lease, worker and fencing counter, then writes the attempt, checkpoint, logs, event and dependent work atomically. A transient safe failure uses bounded exponential delay and jitter, honoring numeric Retry-After. The default is three attempts, configurable with maxAttempts from one to five. Read retries are at least once. Review any unconfirmed mutation before explicitly trying again.

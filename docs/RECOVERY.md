@@ -2,16 +2,20 @@
 
 ```mermaid
 flowchart TD
- Lost[Lease expires] --> Safe{Safe read?}
+ Lost[Lease expires] --> Safe{Read or undispatched write?}
  Safe -->|Yes| Fence[Reclaim with new fence]
  Fence --> Checkpoint[Commit result once]
  Safe -->|No| Review[Needs review]
  Review --> Verify[Check provider records]
- Verify -->|Confirmed absent| Retry[Explicit retry]
- Verify -->|Already applied| Hold[Do not resend]
+ Verify -->|Confirmed absent| Retry[Retry unless cancelling]
+ Verify -->|Already applied| Hold[Save confirmed output]
 ```
 
-Review the run, provider record and delivery key before retrying any mutation. If an effect happened, reconcile externally. The application does not provide an operator override that marks a remote operation complete. Cancellation cannot undo a payment, message, issue or write.
+A worker commits a dispatch marker before calling a write connector. If it loses its lease after that marker, even a crash just before sending can require review. Stop any remaining sender and verify the delivery key and final outcome with the provider. Leave the run in NEEDS_REVIEW if evidence is inconclusive.
+
+As the run owner, select the affected node and confirm the current attempt. Choose APPLIED with the verified JSON result to continue without sending again. Choose NOT_APPLIED only when the provider confirms no effect occurred and no request is still pending. This authorizes another attempt unless cancellation was requested. Resolve every uncertain node. The service records each decision once and preserves cancellation intent. Cancellation cannot reverse a completed effect. Restarting a terminal run can repeat all its effects.
+
+When five consecutive attempt leases have been consumed without a checkpoint, the next reclaim fails a read or undispatched action and records a dead letter. Normal error routes still apply. Dispatched writes always take the review path first. Check worker health, connection pool timeouts and lease renewal errors before retrying.
 
 ### Backup and restore
 

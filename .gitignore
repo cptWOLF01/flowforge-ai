@@ -8,3 +8,12 @@ playwright-report/
 test-results/
 .idea/
 .local/
+.env.*
+!.env.example
+*.gguf
+*.p12
+*.pfx
+*.key
+*.pem
+*.jks
+**/secrets/
