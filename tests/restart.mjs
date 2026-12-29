@@ -2,8 +2,28 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 const docker = (...args) =>
-  execFileSync("docker", ["compose", ...args], { encoding: "utf8" });
-const url = "http://127.0.0.1:8098/api/v1/";
+  execFileSync(
+    "docker",
+    [
+      "compose",
+      ...(process.env.FORGE_TEST_LAB === "1"
+        ? [
+            "-p",
+            "forgecheck",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "infrastructure/isolated.yml",
+          ]
+        : []),
+      ...args,
+    ],
+    { encoding: "utf8" },
+  );
+const url =
+  process.env.FORGE_TEST_LAB === "1"
+    ? "http://127.0.0.1:18098/api/v1/"
+    : "http://127.0.0.1:8098/api/v1/";
 let Cookie = "";
 async function api(path, body) {
   const res = await fetch(url + path, {

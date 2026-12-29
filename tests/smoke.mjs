@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
-const base = "http://127.0.0.1:8098/api/v1/";
+const base =
+  process.env.FORGE_TEST_LAB === "1"
+    ? "http://127.0.0.1:18098/api/v1/"
+    : "http://127.0.0.1:8098/api/v1/";
 async function session() {
   const response = await fetch(base + "auth/register", {
     method: "POST",
@@ -55,7 +58,19 @@ for (const [i, g] of templates.entries()) {
   if (hook) g.nodes[0].config.credentialId = credential.id;
   const path = "workflows/" + (await api("workflows", g)).id;
   await api(path + "/publish", {});
-  const trigger = { email: randomUUID() + "@example.org", action: "opened" };
+  const trigger = {
+    email: randomUUID() + "@example.org",
+    action: "opened",
+    ...(g.name === "Ticket cancellation"
+      ? { ticketId: "DEMO-1001", confirm: true }
+      : {}),
+    ...(g.name === "File metadata validation"
+      ? { fileName: "sample.csv", sizeBytes: 5000000 }
+      : {}),
+    ...(g.name === "Payment status notifications"
+      ? { amount: 49, orderId: "TEST-100", status: "paid" }
+      : {}),
+  };
   let run;
   if (hook) {
     await api(path + "/activate", {});
@@ -78,6 +93,39 @@ for (const [i, g] of templates.entries()) {
     run = pair[0];
   } else run = await api(path + "/execute", { trigger }, 202);
   const r = await wait(run.id);
+  if (g.name === "File metadata validation") {
+    assert.equal(r.nodes.find((n) => n.node === "accepted").status, "SUCCEEDED");
+    const large = await api(
+      path + "/execute",
+      { trigger: { ...trigger, sizeBytes: 5000001 } },
+      202,
+    );
+    const result = await wait(large.id);
+    assert.equal(result.nodes.find((n) => n.node === "oversize").status, "SUCCEEDED");
+  }
+  if (g.name === "Ticket cancellation") {
+    assert.equal(r.nodes.find((n) => n.node === "receipt").status, "SUCCEEDED");
+    for (const [ticketId, confirm, expected] of [
+      ["DEMO-1002", true, "review"],
+      ["DEMO-1001", false, "unchanged"],
+    ]) {
+      const next = await api(
+        path + "/execute",
+        { trigger: { ticketId, confirm } },
+        202,
+      );
+      const result = await wait(next.id);
+      assert.equal(
+        result.nodes.find((n) => n.node === expected).status,
+        "SUCCEEDED",
+      );
+      if (!confirm)
+        assert.equal(
+          result.nodes.find((n) => n.node === "cancelTicket").status,
+          "SKIPPED",
+        );
+    }
+  }
   assert.equal(r.nodes.length, g.nodes.length);
   await other("executions/" + run.id, undefined, 404);
   console.log(
@@ -129,6 +177,24 @@ control.nodes[2].config.fields.result = "{{unknown.email}}";
 await api("workflows/import", control, 400);
 const ai = await api("ai/generate", { prompt: "Parallel workflow" });
 assert.equal(ai.draft.name, "Parallel report");
+const localDraft = async (prompt) => {
+  const response = await api("ai/generate", { prompt });
+  assert.equal(response.local, true);
+  return response.draft.nodes;
+};
+const daily = await localDraft("Daily API report by email");
+assert.equal(daily[0].type, "SCHEDULED_TRIGGER");
+assert.equal(daily.at(-1).type, "SMTP_EMAIL");
+assert.deepEqual(
+  (await localDraft("Webhook to Slack and Discord")).map((n) => n.type),
+  ["WEBHOOK_TRIGGER", "SLACK_WEBHOOK", "DISCORD_WEBHOOK"],
+);
+assert.equal(
+  (await localDraft("Job alerts in Mumbai"))[2].config.right,
+  "Mumbai",
+);
+assert.equal((await localDraft("Job alerts"))[2].config.right, "Pune");
+await api("ai/generate", { prompt: "An unsupported idea" }, 400);
 console.log(
   "Pause, resume, restart, cancellation, idempotency, import checks and local drafting passed",
 );

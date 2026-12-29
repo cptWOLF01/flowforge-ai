@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-const base = "http://127.0.0.1:8098/api/v1/";
+const base =
+  process.env.FORGE_TEST_LAB === "1"
+    ? "http://127.0.0.1:18098/api/v1/"
+    : "http://127.0.0.1:8098/api/v1/";
 let Cookie = "";
 async function req(path, body) {
   const res = await fetch(base + path, {

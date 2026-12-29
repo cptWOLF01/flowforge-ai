@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-const base = "http://127.0.0.1:8098/api/v1/";
+const base =
+  process.env.FORGE_TEST_LAB === "1"
+    ? "http://127.0.0.1:18098/api/v1/"
+    : "http://127.0.0.1:8098/api/v1/";
 const user = { email: randomUUID() + "@example.org", password: randomUUID() };
 let cookie = "";
 async function call(path, body, status = 200, headers = {}) {
@@ -31,6 +34,7 @@ assert.notEqual(initial, cookie);
 await call("auth/me", undefined, 401, { Cookie: initial });
 await call("auth/refresh", {}, 401, { Cookie: initial });
 await call("admin/users", undefined, 403);
+await call("admin/audit", undefined, 403);
 await call("workflows", {}, 403, { "X-Forge": "0" });
 const g = (await call("templates"))[0];
 const path = "workflows/" + (await call("workflows", g)).id;
@@ -66,8 +70,11 @@ await call("auth/password", {
   replacement: randomUUID(),
 });
 const beforeLogout = cookie;
-await call("auth/logout", {});
+await call("auth/logout", {}, 200, {
+  Cookie: beforeLogout.split("; ").find((c) => c.startsWith("access=")),
+});
 await call("auth/me", undefined, 401, { Cookie: beforeLogout });
+await call("auth/refresh", {}, 401, { Cookie: beforeLogout });
 console.log(
   "Rotation, replay rejection, role and request checks, SSE replay, password replacement and logout passed",
 );

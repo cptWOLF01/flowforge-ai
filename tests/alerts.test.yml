@@ -1,0 +1,41 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="forge",instance="api:8080"}'
+        values: '1 0 0 1 1 1 1'
+      - series: 'forge_oldest_seconds'
+        values: '0 61 80 90 0 0 0'
+      - series: 'forge_runs_review'
+        values: '1 1 1 1 1 1 0'
+      - series: 'forge_lease_renewal_errors_total'
+        values: '0 0 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ForgeTargetDown
+        exp_alerts:
+          - exp_labels: {job: forge, instance: "api:8080", severity: critical}
+            exp_annotations: {summary: "Flow Forge scrape target is unavailable"}
+      - eval_time: 2m
+        alertname: ForgeQueueStalled
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ForgeQueueStalled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Runnable work is waiting over a minute"}
+      - eval_time: 5m
+        alertname: ForgeReviewPending
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Check unconfirmed effects before retrying"}
+      - eval_time: 6m
+        alertname: ForgeReviewPending
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ForgeRenewalErrors
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Worker lease renewal failed"}
