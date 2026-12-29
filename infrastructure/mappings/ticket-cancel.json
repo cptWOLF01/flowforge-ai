@@ -1,0 +1,5 @@
+{
+  "priority": 1,
+  "request": {"method":"POST","url":"/tickets/cancel","bodyPatterns":[{"equalToJson":{"ticketId":"DEMO-1001"}}]},
+  "response": {"status":200,"headers":{"Content-Type":"application/json"},"jsonBody":{"status":"CANCELLED","reference":"LOCAL-1001"}}
+}

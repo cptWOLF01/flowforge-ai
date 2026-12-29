@@ -1,0 +1,95 @@
+# Offline production policy check with locally generated config tree secrets.
+services:
+  runtime-keys:
+    image: postgres:17-alpine
+    networks: [private]
+    depends_on: {init: {condition: service_completed_successfully}}
+    volumes: [keys:/source:ro, runtime_keys:/runtime]
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        umask 077
+        test -s /runtime/DB_PASSWORD || head -c 32 /dev/urandom | base64 > /runtime/DB_PASSWORD
+        cp /source/MASTER_KEY /source/METRICS_TOKEN /runtime/
+        chown 1000 /runtime/*
+        chmod 400 /runtime/*
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME}-java
+    pull_policy: never
+    networks: [private]
+    depends_on: {db: {condition: service_healthy}}
+    volumes: [database_auth:/run/migration:ro]
+    environment: {DB_URL: "jdbc:postgresql://db:5432/forge"}
+    command: ["--migrate-only"]
+  grants:
+    image: postgres:17-alpine
+    networks: [private]
+    depends_on:
+      runtime-keys: {condition: service_completed_successfully}
+      migrate: {condition: service_completed_successfully}
+    volumes:
+      - database_auth:/migration:ro
+      - runtime_keys:/runtime:ro
+      - ./infrastructure/runtime.sql:/runtime.sql:ro
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        export PGPASSWORD=$$(cat /migration/DB_PASSWORD)
+        export FORGE_RUNTIME_PASSWORD=$$(cat /runtime/DB_PASSWORD)
+        psql -X -h db -U forge -d forge -f /runtime.sql
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-java
+    networks: [private]
+    depends_on:
+      grants: {condition: service_completed_successfully}
+    volumes: !override [runtime_keys:/run/forge:ro, ./.local/projected:/run/projected:ro]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      CONNECTOR_SECRET_DIR: /run/projected
+      SPRING_DATASOURCE_USERNAME: forge_runtime
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_PROFILES_ACTIVE: api,production
+      SECURE_COOKIES: "true"
+      ALLOWED_HOSTS: ""
+  worker:
+    image: ${COMPOSE_PROJECT_NAME}-java
+    networks: [private]
+    depends_on:
+      grants: {condition: service_completed_successfully}
+    volumes: !override [runtime_keys:/run/forge:ro, ./.local/projected:/run/projected:ro]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      CONNECTOR_SECRET_DIR: /run/projected
+      SPRING_DATASOURCE_USERNAME: forge_runtime
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_PROFILES_ACTIVE: worker,production
+      SECURE_COOKIES: "true"
+      ALLOWED_HOSTS: ""
+  db:
+    networks: [private]
+  init:
+    networks: [private]
+  web:
+    networks: [private,edge]
+    ports: !override ["127.0.0.1:18198:443"]
+    volumes:
+      - ./infrastructure/locked.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.local/tls:/run/tls:ro
+  mock:
+    profiles: [disabled]
+  demo-db:
+    profiles: [disabled]
+  mail:
+    profiles: [disabled]
+networks:
+  private:
+    internal: true
+  edge: {}
+volumes:
+  runtime_keys: {}

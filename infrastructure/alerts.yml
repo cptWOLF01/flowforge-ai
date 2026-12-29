@@ -1,0 +1,22 @@
+groups:
+  - name: flowforge
+    rules:
+      - alert: ForgeTargetDown
+        expr: up{job="forge"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Flow Forge scrape target is unavailable"}
+      - alert: ForgeQueueStalled
+        expr: max(forge_oldest_seconds) > 60
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "Runnable work is waiting over a minute"}
+      - alert: ForgeReviewPending
+        expr: max(forge_runs_review) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Check unconfirmed effects before retrying"}
+      - alert: ForgeRenewalErrors
+        expr: sum(increase(forge_lease_renewal_errors_total[5m])) > 0
+        labels: {severity: warning}
+        annotations: {summary: "Worker lease renewal failed"}

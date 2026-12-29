@@ -2,10 +2,16 @@ x-app: &app
   build: ./backend
   image: flowforge-java
   volumes: [keys:/run/forge:ro]
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+    interval: 5s
+    timeout: 5s
+    retries: 24
   depends_on:
     db: {condition: service_healthy}
   environment: &env
     DB_URL: jdbc:postgresql://db:5432/forge
+    TRUST_INGRESS: "true"
     SECURE_COOKIES: "false"
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
 services:
@@ -49,7 +55,8 @@ services:
       SPRING_PROFILES_ACTIVE: worker,demo
   web:
     build: ./frontend
-    depends_on: [api]
+    depends_on:
+      api: {condition: service_healthy}
     ports: ["127.0.0.1:8098:80"]
   mock:
     image: wiremock/wiremock:3.13.2
@@ -70,6 +77,7 @@ services:
     depends_on: [api,worker]
     volumes:
       - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/alerts.yml:/etc/prometheus/alerts.yml:ro
       - metrics_auth:/run/forge:ro
   grafana:
     image: grafana/grafana:12.1.1

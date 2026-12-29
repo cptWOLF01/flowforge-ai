@@ -1,0 +1,30 @@
+# Layer after isolated.yml. Only the APIs and llama.cpp share the inference network.
+services:
+  api:
+    environment:
+      FORGE_LOCAL_AI: "true"
+    networks: [inference]
+  local-model:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:f4f011fbe563d864a1cac994d9f12962c58ce6b2cc62eaf75da758a85e2fb6b2
+    command: ["-m","/models/qwen.gguf","--alias","qwen-local","--host","0.0.0.0","--port","8080","-c","4096","-np","1","-t","6","--no-webui","--log-disable"]
+    networks: [inference]
+    volumes:
+      - type: bind
+        source: ./.local/qwen4b.gguf
+        target: /models/qwen.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 5g
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://localhost:8080/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+networks:
+  inference:
+    internal: true

@@ -1,0 +1,48 @@
+# Use with a separate project name. Keep the backend off every routable network.
+services:
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-java
+    networks: [private]
+    environment: &cluster
+      ALLOWED_HOSTS: ""
+      LEASE_SECONDS: "12"
+      HEARTBEAT_MS: "2000"
+      OWNER_SLOTS: "4"
+      AUTH_LIMIT: "30"
+    deploy:
+      replicas: 2
+  worker:
+    image: ${COMPOSE_PROJECT_NAME}-java
+    networks: [private]
+    environment: *cluster
+    deploy:
+      replicas: 2
+  db:
+    networks: [private]
+  demo-db:
+    networks: [private]
+  mock:
+    networks: [private]
+  mail:
+    networks: [private,edge]
+    ports: !override ["127.0.0.1:18026:8025"]
+  web:
+    networks: [private,edge]
+    ports: !override ["127.0.0.1:18098:80"]
+    volumes:
+      - ./infrastructure/balanced.conf:/etc/nginx/conf.d/default.conf:ro
+  init:
+    networks: [private]
+  prometheus:
+    networks: [private]
+  grafana:
+    networks: [private,edge]
+    ports: !override ["127.0.0.1:18310:3000"]
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+networks:
+  private:
+    internal: true
+  edge: {}
