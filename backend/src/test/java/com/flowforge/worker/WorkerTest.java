@@ -50,6 +50,7 @@ class WorkerTest {
       json("{}"),
       unsafe
     );
+    when(queue.beginWrite(job)).thenReturn(true);
     when(registry.run(any(), any(), any(), eq(false), any())).thenThrow(
       problem
     );

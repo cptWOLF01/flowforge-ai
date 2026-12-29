@@ -114,7 +114,7 @@ public class Connectors {
             : "https://hooks.slack.com/services/";
           check(
             token.startsWith(prefix) ||
-              (token.isEmpty() && vault.demo && discord),
+              (token.isEmpty() && vault.isDemo() && discord),
             "Invalid webhook credential"
           );
           url = token.isEmpty() ? "http://mock:8080/notify" : token;
@@ -207,7 +207,7 @@ public class Connectors {
     for (var ip : addresses)
       check(
         external(ip) ||
-          (vault.demo && host.equals("mock") && uri.getPort() == 8080),
+          (vault.isDemo() && host.equals("mock") && uri.getPort() == 8080),
         "Destination blocked"
       );
     DnsResolver pinned = new DnsResolver() {
@@ -221,6 +221,11 @@ public class Connectors {
       }
     };
     var pool = PoolingHttpClientConnectionManagerBuilder.create()
+      .setDefaultConnectionConfig(
+        org.apache.hc.client5.http.config.ConnectionConfig.custom()
+          .setConnectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+          .build()
+      )
       .setDnsResolver(pinned)
       .build();
     try (
@@ -232,7 +237,6 @@ public class Connectors {
         .build()
     ) {
       var factory = new HttpComponentsClientHttpRequestFactory(client);
-      factory.setConnectTimeout(4000);
       factory.setReadTimeout(12000);
       var req = RestClient.builder()
         .requestFactory(factory)
@@ -241,7 +245,9 @@ public class Connectors {
         .uri(uri)
         .header("User-Agent", "FlowForge/1");
       if (!token.isBlank()) req.headers(h -> h.setBearerAuth(token));
-      if (body != null) req.contentType(MediaType.APPLICATION_JSON).body(body);
+      if (body != null) req.contentType(MediaType.APPLICATION_JSON).body(
+        JSON.writeValueAsBytes(body)
+      );
       return req.exchange((request, response) -> {
         int code = response.getStatusCode().value();
         if (code >= 300) {
@@ -275,7 +281,7 @@ public class Connectors {
   }
 
   JsonNode database(String type, JsonNode c, String secret) throws Exception {
-    boolean demo = vault.demo && secret.isEmpty();
+    boolean demo = vault.isDemo() && secret.isEmpty();
     String url = demo
       ? "jdbc:postgresql://demo-db:5432/sample"
       : env.getRequiredProperty("CONNECTOR_DB_URL");
@@ -329,7 +335,7 @@ public class Connectors {
   }
 
   JsonNode email(JsonNode c, String secret) {
-    boolean demo = vault.demo && secret.isEmpty();
+    boolean demo = vault.isDemo() && secret.isEmpty();
     var sender = new org.springframework.mail.javamail.JavaMailSenderImpl();
     sender.setHost(demo ? "mail" : env.getRequiredProperty("SMTP_HOST"));
     sender.setPort(demo ? 1025 : 587);

@@ -9,6 +9,16 @@ public final class Data {
 
   public static final ObjectMapper JSON = new ObjectMapper();
 
+  public static java.net.URI staticAddress(String value) {
+    check(!value.contains("{") && !value.contains("}"),
+      "Use a fixed URL without {{field}} placeholders. Pass changing values in a separate mapping or request body.");
+    try {
+      return java.net.URI.create(value);
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("Enter a valid, fixed HTTPS URL without spaces or placeholders.");
+    }
+  }
+
   public static UUID owner() {
     return UUID.fromString(
       org.springframework.security.core.context.SecurityContextHolder.getContext()

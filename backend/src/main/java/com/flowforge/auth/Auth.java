@@ -23,6 +23,7 @@ public class Auth {
   final JdbcTemplate db;
   final org.springframework.security.crypto.password.PasswordEncoder encoder =
     new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12);
+  final String missingAccount = encoder.encode(UUID.randomUUID().toString());
 
   @Value("${SECURE_COOKIES:true}")
   boolean secure;
@@ -59,8 +60,22 @@ public class Auth {
       db.update("insert into user_roles values(?,'USER')", a.id);
     } else {
       a = users.findByEmail(email).orElse(null);
+      boolean valid = encoder.matches(
+        body.password,
+        a == null ? missingAccount : a.password
+      );
+      // Recheck the password version under lock before issuing a session.
       if (
-        a == null || !encoder.matches(body.password, a.password)
+        !valid ||
+        a == null ||
+        db
+          .queryForList(
+            "select id from users where id=? and password=? for share",
+            UUID.class,
+            a.id,
+            a.password
+          )
+          .isEmpty()
       ) throw unauthorized();
     }
     return issue(a.id, res);
@@ -122,6 +137,16 @@ public class Auth {
     @CookieValue(defaultValue = "") String refresh,
     HttpServletResponse res
   ) {
+    // Password changes lock the account before revoking sessions. Use the same order.
+    if (
+      db
+        .queryForList(
+          "select u.id from users u join refresh_tokens t on t.owner=u.id where t.refresh_hash=? for share of u",
+          UUID.class,
+          hash(refresh)
+        )
+        .isEmpty()
+    ) throw unauthorized();
     var ids = db.queryForList(
       "delete from refresh_tokens where refresh_hash=? and renewable>now() returning owner",
       UUID.class,
@@ -132,7 +157,7 @@ public class Auth {
   }
 
   record Password(
-    @NotBlank String current,
+    @NotBlank @Size(max = 72) String current,
     @NotBlank @Size(min = 10, max = 72) String replacement
   ) {}
 
@@ -141,9 +166,15 @@ public class Auth {
     @jakarta.validation.Valid @RequestBody Password request,
     HttpServletResponse res
   ) {
+    db.queryForObject(
+      "select id from users where id=? for update",
+      UUID.class,
+      owner()
+    );
     var account = users.findById(owner()).orElseThrow();
     check(
-      encoder.matches(request.current(), account.password),
+      request.current().getBytes(StandardCharsets.UTF_8).length <= 72 &&
+        encoder.matches(request.current(), account.password),
       "Current password is incorrect"
     );
     check(
@@ -163,9 +194,14 @@ public class Auth {
   @PostMapping("/logout")
   void logout(
     @CookieValue(defaultValue = "") String refresh,
+    @CookieValue(defaultValue = "") String access,
     HttpServletResponse res
   ) {
-    db.update("delete from refresh_tokens where refresh_hash=?", hash(refresh));
+    db.update(
+      "delete from refresh_tokens where refresh_hash=? or access_hash=?",
+      hash(refresh),
+      hash(access)
+    );
     cookie(res, "refresh", "", 0);
     cookie(res, "access", "", 0);
   }

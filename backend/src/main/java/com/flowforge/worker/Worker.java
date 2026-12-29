@@ -21,6 +21,7 @@ public class Worker {
   final String id = UUID.randomUUID().toString();
   final Semaphore slots = new Semaphore(12);
   final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+  final ConcurrentMap<Long, Queue.Job> active = new ConcurrentHashMap<>();
   volatile boolean stopping;
 
   Worker(
@@ -39,15 +40,29 @@ public class Worker {
 
   @Scheduled(fixedDelayString = "${POLL_MS:12}")
   void poll() {
-    while (!stopping && slots.tryAcquire()) {
+    // Bound each poll so sustained traffic cannot starve scheduled renewals.
+    for (int i = 0; i < 12 && !stopping && slots.tryAcquire(); i++) {
       boolean dispatched = false;
       try {
         var job = queue.claim(id);
         if (job == null) return;
         threads.submit(() -> {
           try {
+            active.put(job.fence(), job);
             process(job);
+          } catch (RuntimeException failure) {
+            metrics.counter("forge.attempt.interrupted").increment();
+            org.slf4j.LoggerFactory.getLogger(Worker.class)
+              .atWarn()
+              .addKeyValue("execution", job.run())
+              .addKeyValue("node", job.node())
+              .addKeyValue("worker", id)
+              .addKeyValue("failure", failure.getClass().getSimpleName())
+              .log(
+                "Attempt interrupted. Lease recovery will determine the next action"
+              );
           } finally {
+            active.remove(job.fence());
             slots.release();
           }
         });
@@ -58,9 +73,15 @@ public class Worker {
     }
   }
 
-  @Scheduled(fixedDelay = 10000)
+  @Scheduled(fixedDelayString = "${HEARTBEAT_MS:10000}")
   void heartbeat() {
-    queue.heartbeat(id);
+    for (var job : active.values()) {
+      try {
+        queue.heartbeat(job);
+      } catch (org.springframework.dao.DataAccessException e) {
+        metrics.counter("forge.lease.renewal.errors").increment();
+      }
+    }
   }
 
   void process(Queue.Job job) {
@@ -71,6 +92,7 @@ public class Worker {
     String error = null;
     int delay = 0;
     boolean uncertain = false;
+    if (job.unsafe() && !queue.beginWrite(job)) return;
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var future = executor.submit(() ->
         registry.run(

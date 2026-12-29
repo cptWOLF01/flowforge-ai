@@ -1,0 +1,16 @@
+Flow Forge automation pattern index
+
+Source: Ker102/n8n-mega-workflows, revision 22d92571f7c678fcbc7b8c0b5c182018ad5b4099
+https://huggingface.co/datasets/Ker102/n8n-mega-workflows/tree/22d92571f7c678fcbc7b8c0b5c182018ad5b4099
+Dataset license as declared by its publisher: Apache License 2.0 (automation-LICENSE.txt).
+
+Modified by Flow Forge. scripts/index-patterns.mjs extracts and aggregates category,
+normalized component types and numbered main connections from train.jsonl, removing
+original instructions, metadata, node labels, parameters, secrets and executable content.
+The packaged index is a set of statistical references, not a distribution of the original workflows.
+
+Additional source: OpenBMB WorkflowLLM / WorkflowBench, revision d0de182c3f9abac5c4ded9ae2eadcd8155ee1435
+https://huggingface.co/datasets/openbmb/WorkflowLLM/tree/d0de182c3f9abac5c4ded9ae2eadcd8155ee1435
+Dataset license declared by publisher: Apache License 2.0 (automation-LICENSE.txt).
+Modified by Flow Forge. scripts/index-workflowbench.mjs retains normalized action identifiers,
+coarse topics and aggregate counts from the seed and synthesized JSON files.

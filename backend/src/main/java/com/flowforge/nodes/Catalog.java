@@ -167,6 +167,32 @@ public class Catalog {
       "{\"items\":\"{{input.items}}\"}",
       "items"
     );
+    local(
+      "Data",
+      "TEXT_SPLIT",
+      "{\"text\":\"{{trigger.text}}\",\"separator\":\",\"}",
+      "text"
+    );
+    local(
+      "Data",
+      "TEXT_JOIN",
+      "{\"items\":\"{{trigger.items}}\",\"separator\":\", \"}",
+      "items"
+    );
+    local(
+      "Data",
+      "TEXT_REPLACE",
+      "{\"text\":\"{{trigger.text}}\",\"find\":\"red\",\"replacement\":\"orange\"}",
+      "text find"
+    );
+    local("Data", "COUNT_ITEMS", "{\"items\":\"{{trigger.items}}\"}", "items");
+    local(
+      "Data",
+      "ROUND_NUMBER",
+      "{\"number\":\"{{trigger.number}}\",\"places\":2}",
+      "number places"
+    );
+    local("Data", "BASE64_ENCODE", "{\"text\":\"{{trigger.text}}\"}", "text");
     local("Utility", "DELAY", "{\"seconds\":5}", "seconds");
     local("Utility", "LOG STOP ERROR_HANDLER", "{}", "");
     add(

@@ -112,6 +112,71 @@ public class Registry {
       case "SET_VARIABLE" -> ok(
         JSON.createObjectNode().set(required(c, "name"), c.path("value"))
       );
+      case "TEXT_SPLIT" -> {
+        var separator = c.path("separator").asText("");
+        check(!separator.isEmpty(), "Missing separator");
+        var parts = required(c, "text").split(
+          java.util.regex.Pattern.quote(separator),
+          5001
+        );
+        check(parts.length <= 5000, "Too many parts");
+        yield ok(JSON.createObjectNode().set("items", JSON.valueToTree(parts)));
+      }
+      case "TEXT_JOIN", "COUNT_ITEMS" -> {
+        var items = c.path("items");
+        check(items.isArray(), "Expected items array");
+        if (type.equals("COUNT_ITEMS")) yield ok(
+          JSON.createObjectNode().put("count", items.size())
+        );
+        String separator = c.path("separator").asText("");
+        var out = new StringJoiner(separator);
+        for (var item : items) {
+          check(item.isValueNode(), "Join expects scalar values");
+          out.add(item.asText());
+          check(out.length() <= 65536, "Joined text too long");
+        }
+        yield ok(JSON.createObjectNode().put("text", out.toString()));
+      }
+      case "TEXT_REPLACE" -> {
+        String text = required(c, "text"),
+          find = required(c, "find"),
+          replacement = c.path("replacement").asText("");
+        long size = text.length();
+        for (
+          int i = 0;
+          (i = text.indexOf(find, i)) >= 0;
+          i += find.length()
+        ) size += replacement.length() - find.length();
+        check(size <= 65536, "Replacement text too long");
+        yield ok(
+          JSON.createObjectNode().put("text", text.replace(find, replacement))
+        );
+      }
+      case "ROUND_NUMBER" -> {
+        int places = c.path("places").asInt(-1);
+        check(
+          places >= 0 && places <= 10 && c.path("number").isNumber(),
+          "Expected a number and 0 to 10 places"
+        );
+        var number = c.path("number").decimalValue();
+        check(Math.abs((long) number.scale()) < 1000, "Number out of range");
+        yield ok(
+          JSON.createObjectNode().put(
+            "number",
+            number.setScale(places, java.math.RoundingMode.HALF_UP)
+          )
+        );
+      }
+      case "BASE64_ENCODE" -> ok(
+        JSON.createObjectNode().put(
+          "text",
+          java.util.Base64.getEncoder().encodeToString(
+            required(c, "text").getBytes(
+              java.nio.charset.StandardCharsets.UTF_8
+            )
+          )
+        )
+      );
       case "JSON_PARSER" -> ok(json(required(c, "text")));
       case "JSON_MAPPER" -> ok(c.path("fields"));
       case "TEXT_FORMATTER" -> ok(

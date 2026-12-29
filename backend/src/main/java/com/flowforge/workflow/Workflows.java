@@ -52,10 +52,26 @@ public class Workflows {
   }
 
   @GetMapping
-  Object list(@RequestParam(defaultValue = "0") int page) {
+  Object list(
+    @RequestParam(defaultValue = "0") int page,
+    @RequestParam(defaultValue = "") String status,
+    @RequestParam(defaultValue = "") String q,
+    @RequestParam(defaultValue = "false") boolean oldest
+  ) {
+    check(page >= 0 && page <= 1000000 && q.length() <= 150, "Invalid search");
     return db.queryForList(
-      "select id,draft->>'name' name,status,updated,published,revision from workflows where owner=? and status!='ARCHIVED' order by updated desc limit 100 offset ?",
+      """
+      select id,draft->>'name' name,status,updated,published,revision from workflows
+      where owner=? and status!='ARCHIVED' and (?='' or status=?)
+      and strpos(lower(draft->>'name'),lower(?))>0
+      order by updated
+      """ +
+        (oldest ? "asc" : "desc") +
+        ",id limit 100 offset ?",
       owner(),
+      status,
+      status,
+      q,
       100 * page
     );
   }
@@ -266,8 +282,18 @@ public class Workflows {
     @RequestBody JsonNode sample,
     @RequestHeader(value = "Idempotency-Key", required = false) String key
   ) {
-    var row = get(id);
     boolean sim = operation.equals("simulate");
+    var row = sim
+      ? get(id)
+      : db.queryForMap(
+          "select published from workflows where id=? and owner=? and status!='ARCHIVED' for share",
+          id,
+          owner()
+        );
+    check(
+      key == null || key.matches("[A-Za-z0-9_.:-]{1,200}"),
+      "Invalid idempotency key"
+    );
     safe(sample);
     check(
       sample.isObject() && sample.toString().length() < 262144,

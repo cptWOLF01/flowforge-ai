@@ -1,0 +1,20 @@
+{"oneOf":[{"type":"object","properties":{"question":{"type":"string"}},"required":["question"],"additionalProperties":false},{
+  "type":"object",
+  "properties":{
+    "name":{"type":"string"},
+    "sample":{"type":"object","additionalProperties":true},
+    "steps":{"type":"array","minItems":2,"maxItems":12,"items":{
+      "type":"object",
+      "properties":{
+        "type":{"type":"string","enum":["MANUAL_TRIGGER","WEBHOOK_TRIGGER","SCHEDULED_TRIGGER","IF","FILTER","VALIDATION","TEXT_SPLIT","TEXT_JOIN","TEXT_REPLACE","COUNT_ITEMS","ROUND_NUMBER","BASE64_ENCODE","JSON_MAPPER","JSON_PARSER","TEXT_FORMATTER","DATE_FORMATTER","ARRAY_FILTER","REMOVE_DUPLICATES","HTTP_REQUEST","SMTP_EMAIL","SLACK_WEBHOOK","DISCORD_WEBHOOK","DELAY","LOG"]},
+        "config":{"type":"object","additionalProperties":true},
+        "from":{"type":"integer"},
+        "route":{"type":"string","enum":["true","false","success"]}
+      },
+      "required":["type","config"],
+      "additionalProperties":false
+    }}
+  },
+  "required":["name","sample","steps"],
+  "additionalProperties":false
+}]}

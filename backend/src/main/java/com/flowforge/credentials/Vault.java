@@ -21,8 +21,13 @@ public class Vault {
   final JdbcTemplate db;
   final Map<String, String> keys = new HashMap<>();
   final String current;
-  public final boolean demo;
+  private final boolean demo;
+
+  public boolean isDemo() {
+    return demo;
+  }
   final Set<String> hosts;
+  final MountedSecrets mountedSecrets;
 
   public Vault(
     JdbcTemplate db,
@@ -33,6 +38,9 @@ public class Vault {
     org.springframework.core.env.Environment env
   ) {
     this.db = db;
+    mountedSecrets = new MountedSecrets(
+      env.getProperty("CONNECTOR_SECRET_DIR", "")
+    );
     current = keyId;
     demo = env.matchesProfiles("demo");
     hosts = new HashSet<>(Arrays.asList(allow.split(",")));
@@ -69,12 +77,20 @@ public class Vault {
 
   public String secret(UUID user, UUID id, String dest) {
     return db.queryForObject(
-      "select encrypted,key_id from credentials where owner=? and id=? and destination=?",
-      (r, i) ->
-        new String(
-          crypt(2, r.getString(2), r.getBytes(1), user + ":" + id + ":" + dest),
+      "select encrypted,key_id,mounted from credentials where owner=? and id=? and destination=?",
+      (r, i) -> {
+        boolean mounted = r.getBoolean(3);
+        String value = new String(
+          crypt(
+            2,
+            r.getString(2),
+            r.getBytes(1),
+            user + ":" + id + ":" + dest + (mounted ? ":mounted" : "")
+          ),
           StandardCharsets.UTF_8
-        ),
+        );
+        return mounted ? mountedSecrets.read(user, dest, value) : value;
+      },
       user,
       id,
       dest
@@ -84,47 +100,66 @@ public class Vault {
   @GetMapping
   Object list() {
     return db.queryForList(
-      "select id,name,destination,key_id from credentials where owner=?",
+      "select id,name,destination,key_id,mounted from credentials where owner=?",
       owner()
     );
   }
 
   @PostMapping
+  @org.springframework.transaction.annotation.Transactional
   Object create(@RequestBody JsonNode c) {
     UUID id = UUID.randomUUID();
     String d = required(c, "destination");
     check(d.matches("[a-zA-Z0-9.-]+"), "Use a hostname or connector name");
     db.update(
-      "insert into credentials values(?,?,?,?,?,?)",
+      "insert into credentials(id,owner,name,destination,key_id,encrypted,mounted) values(?,?,?,?,?,?,?)",
       id,
       owner(),
       required(c, "name"),
       d,
       current,
-      encrypt(id, d, c)
+      encrypt(id, d, c),
+      c.hasNonNull("secretRef")
     );
+    audit("CREATED", id);
     return Map.of("id", id);
   }
 
+  private void audit(String action, UUID id) {
+    db.update(
+      "insert into audit_logs(owner,action) values(?,?)",
+      owner(),
+      "CREDENTIAL_" + action + " " + id
+    );
+  }
+
   byte[] encrypt(UUID id, String d, JsonNode c) {
+    boolean mounted = c.hasNonNull("secretRef");
+    check(!(mounted && c.hasNonNull("secret")), "Choose one credential source");
+    String value = required(c, mounted ? "secretRef" : "secret");
+    if (mounted) mountedSecrets.read(owner(), d, value);
     return crypt(
       1,
       current,
-      required(c, "secret").getBytes(StandardCharsets.UTF_8),
-      owner() + ":" + id + ":" + d
+      value.getBytes(StandardCharsets.UTF_8),
+      owner() + ":" + id + ":" + d + (mounted ? ":mounted" : "")
     );
   }
 
   @PatchMapping("/{id}")
+  @org.springframework.transaction.annotation.Transactional
   void rotate(@PathVariable UUID id, @RequestBody JsonNode c) {
     String d = destination(id);
-    db.update(
-      "update credentials set encrypted=?,key_id=? where id=? and owner=?",
+    int updated = db.update(
+      "update credentials set encrypted=?,key_id=?,mounted=? where id=? and owner=?",
       encrypt(id, d, c),
       current,
+      c.hasNonNull("secretRef"),
       id,
       owner()
     );
+    check(updated == 1, "Credential unavailable");
+    audit("ROTATED", id);
   }
 
   String destination(UUID id) {
@@ -137,8 +172,15 @@ public class Vault {
   }
 
   @DeleteMapping("/{id}")
+  @org.springframework.transaction.annotation.Transactional
   void delete(@PathVariable UUID id) {
-    db.update("delete from credentials where owner=? and id=?", owner(), id);
+    if (
+      db.update(
+        "delete from credentials where owner=? and id=?",
+        owner(),
+        id
+      ) == 1
+    ) audit("DELETED", id);
   }
 
   @PostMapping("/{id}/test")
@@ -152,9 +194,9 @@ public class Vault {
   public String destination(String t, JsonNode c) {
     if (t.startsWith("GITHUB")) return "api.github.com";
     if (t.equals("HTTP_REQUEST")) {
-      java.net.URI u = java.net.URI.create(required(c, "url"));
+      java.net.URI u = staticAddress(required(c, "url"));
       if (
-        demo && u.toString().matches("http://mock:8080/(jobs|fail|notify|slow)")
+        demo && u.toString().matches("http://mock:8080/(jobs|fail|notify|slow|tickets/cancel)")
       ) return "mock";
       check(
         "https".equals(u.getScheme()) &&

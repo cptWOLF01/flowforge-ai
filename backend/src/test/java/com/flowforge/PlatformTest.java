@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,6 +36,92 @@ class PlatformTest {
 
   @Autowired
   MockMvc mvc;
+
+  @Autowired
+  org.springframework.jdbc.core.JdbcTemplate db;
+
+  @Test
+  void auditIsAdminOnlyAndExcludesCredentialValues() throws Exception {
+    var auth = mvc
+      .perform(
+        post("/api/v1/auth/register")
+          .header("X-Forge", "1")
+          .contentType("application/json")
+          .content(
+            "{\"email\":\"audit@example.org\",\"password\":\"local-synthetic-test\"}"
+          )
+      )
+      .andExpect(status().isOk())
+      .andReturn()
+      .getResponse()
+      .getCookies();
+    String url = "/api/v1/credentials";
+    String value = java.util.UUID.randomUUID().toString();
+    String body =
+      "{\"name\":\"temporary\",\"destination\":\"example.test\",\"secret\":\"" +
+      value +
+      "\"}";
+    var id = json(
+      mvc
+        .perform(
+          post(url)
+            .cookie(auth)
+            .header("X-Forge", "1")
+            .contentType("application/json")
+            .content(body)
+        )
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString()
+    )
+      .get("id")
+      .asText();
+    mvc
+      .perform(
+        patch(url + "/" + id)
+          .cookie(auth)
+          .header("X-Forge", "1")
+          .contentType("application/json")
+          .content(body)
+      )
+      .andExpect(status().isOk());
+    mvc
+      .perform(
+        delete(url + "/" + id)
+          .cookie(auth)
+          .header("X-Forge", "1")
+      )
+      .andExpect(status().isOk());
+    String audit = "/api/v1/admin/audit";
+    mvc.perform(get(audit).cookie(auth)).andExpect(status().isForbidden());
+    db.update(
+      "insert into user_roles select id,'ADMIN' from users where email='audit@example.org'"
+    );
+    var raw = mvc
+      .perform(get(audit).cookie(auth))
+      .andExpect(status().isOk())
+      .andReturn()
+      .getResponse()
+      .getContentAsString();
+    for (String event : java.util.List.of("CREATED", "ROTATED", "DELETED"))
+      Assertions.assertTrue(raw.contains("CREDENTIAL_" + event + " " + id));
+    Assertions.assertFalse(raw.contains(value));
+    var events = json(raw);
+    mvc
+      .perform(
+        get(
+          audit +
+            "?after=" +
+            events
+              .get(events.size() - 1)
+              .get("id")
+              .asLong()
+        ).cookie(auth)
+      )
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$").isEmpty());
+  }
 
   @Test
   void ownershipAndRevision() throws Exception {

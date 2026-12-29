@@ -26,7 +26,12 @@ public class Operations {
     gauge(
       registry,
       "oldest.seconds",
-      "select coalesce(extract(epoch from now()-min(due)),0) from execution_jobs where due<=now() and lease is null"
+      "select coalesce(extract(epoch from now()-min(due)),0) from execution_jobs j join workflow_executions e on e.id=j.run where e.status in ('QUEUED','RUNNING','WAITING') and due<=now() and (lease is null or lease<now())"
+    );
+    gauge(
+      registry,
+      "runs.review",
+      "select count(*) from workflow_executions where status='NEEDS_REVIEW'"
     );
     gauge(
       registry,

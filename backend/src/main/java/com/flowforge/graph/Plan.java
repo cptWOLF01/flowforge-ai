@@ -83,6 +83,11 @@ public class Plan {
           "Invalid comparison"
         );
       }
+      if (t.equals("TEXT_JOIN") || t.equals("TEXT_SPLIT")) check(
+        c.path("separator").isTextual() &&
+          (!t.equals("TEXT_SPLIT") || !c.path("separator").asText().isEmpty()),
+        "Set a text separator"
+      );
       if (t.equals("HTTP_REQUEST")) check(
         Set.of("GET", "POST", "PUT", "PATCH", "DELETE").contains(
           c.get("method").asText()

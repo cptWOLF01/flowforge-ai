@@ -21,7 +21,7 @@ public class Security {
   @Value("${METRICS_TOKEN:}")
   String metricsToken;
 
-  static String hash(String value) {
+  public static String hash(String value) {
     try {
       return HexFormat.of().formatHex(
         java.security.MessageDigest.getInstance("SHA-256").digest(
@@ -36,7 +36,9 @@ public class Security {
   @Bean
   SecurityFilterChain chain(
     HttpSecurity http,
-    JdbcTemplate db
+    JdbcTemplate db,
+    SharedLimits limits,
+    org.springframework.core.env.Environment env
   ) throws Exception {
     return http
       .csrf(c -> c.disable())
@@ -59,6 +61,43 @@ public class Security {
             ) {
               res.sendError(403);
               return;
+            }
+            String path = req.getRequestURI();
+            if (
+              env.matchesProfiles("worker") &&
+              !env.matchesProfiles("api", "all") &&
+              !path.startsWith("/actuator/")
+            ) {
+              res.sendError(404);
+              return;
+            }
+            if (req.getContentLengthLong() > 524288) {
+              res.sendError(413);
+              return;
+            }
+            if ("POST".equals(req.getMethod())) {
+              String client = req.getRemoteAddr();
+              if (
+                env.getProperty("TRUST_INGRESS", Boolean.class, false) &&
+                req.getHeader("X-Real-IP") != null
+              ) client = req.getHeader("X-Real-IP");
+              boolean auth = path.startsWith("/api/v1/auth/");
+              boolean hook = path.startsWith("/api/v1/hooks/");
+              if (
+                (auth &&
+                  !limits.allow(
+                    "auth",
+                    client,
+                    env.getProperty("AUTH_LIMIT", Integer.class, 40)
+                  )) ||
+                (hook &&
+                  (!limits.allow("hook-ip", client, 600) ||
+                    !limits.allow("hook-endpoint", path, 300)))
+              ) {
+                res.setHeader("Retry-After", "60");
+                res.sendError(429);
+                return;
+              }
             }
             if (
               req.getRequestURI().equals("/actuator/prometheus") &&
