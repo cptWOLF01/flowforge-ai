@@ -70,3 +70,44 @@ for (let page = 0; ; page++) {
 }
 assert.ok(total > 0);
 assert.equal(passed, total);
+
+// Exercise a new adaptation through the real queue, without mocks or services.
+const choices = await call(
+  "patterns?mode=PARTIAL&q=WorkflowBench+choosefromlist+count",
+);
+const match = choices.items.find(
+  (p) =>
+    p.actions.includes("LIST_ITEM") &&
+    p.actions.includes("COUNT_ITEMS") &&
+    p.actions.every((t) =>
+      [
+        "MANUAL_TRIGGER",
+        "LIST_ITEM",
+        "COUNT_ITEMS",
+        "JSON_MAPPER",
+        "TEXT_FORMATTER",
+      ].includes(t),
+    ),
+);
+assert.ok(match, "Missing local selection workflow");
+const { draft } = await call("patterns/" + match.id + "/preview");
+const wf = await call("workflows", draft);
+const path = "workflows/" + wf.id;
+await call(path + "/publish", {});
+for (const [items, index] of [
+  [["bus", "ferry", "train"], 1],
+  [["one", "two", "three", "four"], 3],
+]) {
+  const run = await call(path + "/execute", { trigger: { items, index } });
+  let result;
+  for (let i = 0; i < 120; i++) {
+    await sleep(250);
+    result = await call("executions/" + run.id);
+    if (["SUCCEEDED", "FAILED", "NEEDS_REVIEW"].includes(result.status)) break;
+  }
+  assert.equal(result.status, "SUCCEEDED");
+  const output = result.nodes.find((n) => n.node === "results").output;
+  assert.equal(output.count, items.length);
+  assert.equal(output.selected, items[index]);
+  console.log("Verified worker result", output.selected, output.count);
+}

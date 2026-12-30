@@ -185,6 +185,12 @@ public class Catalog {
       "{\"text\":\"{{trigger.text}}\",\"find\":\"red\",\"replacement\":\"orange\"}",
       "text find"
     );
+    local(
+      "Data",
+      "LIST_ITEM",
+      "{\"items\":\"{{trigger.items}}\",\"index\":\"{{trigger.index}}\"}",
+      "items index"
+    );
     local("Data", "COUNT_ITEMS", "{\"items\":\"{{trigger.items}}\"}", "items");
     local(
       "Data",

@@ -26,6 +26,7 @@ public class Patterns {
   record Hit(
     int id,
     PatternDraft.Mode mode,
+    String description,
     List<String> actions,
     String category,
     List<String> steps,
@@ -70,6 +71,12 @@ public class Patterns {
   static class Library {
 
     static final List<PatternRow> rows = load();
+    // Prefer compact source examples when collapsing equivalent action sets.
+    static final List<PatternRow> starters = rows
+      .stream()
+      .filter(r -> r.mode == PatternDraft.Mode.PARTIAL)
+      .sorted(Comparator.comparingInt(r -> r.types.length()))
+      .toList();
     static final int records = rows.stream().mapToInt(PatternRow::count).sum();
     static final int connected = (int) rows
       .stream()
@@ -98,7 +105,12 @@ public class Patterns {
             String signature =
               mode == PatternDraft.Mode.PARTIAL
                 ? Arrays.stream(parts[3].split(","))
-                    .map(PatternDraft::type)
+                    .map(t ->
+                      t.equalsIgnoreCase("choosefromlist") ||
+                      t.equalsIgnoreCase("getitemfromlist")
+                        ? "LIST_ITEM"
+                        : PatternDraft.type(t)
+                    )
                     .filter(PatternDraft::standalone)
                     .distinct()
                     .sorted()
@@ -261,8 +273,13 @@ public class Patterns {
     var seen = new HashSet<String>();
     int matches = 0,
       best = 0;
-    for (var row : Library.rows) {
+    for (var row : mode.equals("PARTIAL") ? Library.starters : Library.rows) {
       if (!mode.equals("ALL") && !row.mode.name().equals(mode)) continue;
+      if (
+        mode.equals("PARTIAL") &&
+        terms.contains("count") &&
+        !row.signature.contains("COUNT_ITEMS")
+      ) continue;
       int score = 0;
       for (String term : terms) if (row.search.contains(term)) score++;
       if (related) {
@@ -280,20 +297,32 @@ public class Patterns {
     var next = new HashMap<String, Integer>();
     for (var row : selected) {
       var steps = List.of(row.types.split(","));
+      var preview =
+        row.mode == PatternDraft.Mode.PARTIAL
+          ? PatternDraft.preview(row)
+          : null;
+      var actions = new ArrayList<String>();
+      if (preview != null) preview
+        .draft()
+        .path("nodes")
+        .forEach(n -> actions.add(n.path("type").asText()));
       hits.add(
         new Hit(
           row.id,
           row.mode,
-          steps
-            .stream()
-            .map(PatternDraft::type)
-            .filter(
-              t ->
-                row.mode == PatternDraft.Mode.CONNECTED ||
-                PatternDraft.standalone(t)
-            )
-            .distinct()
-            .toList(),
+          preview == null ? "" : preview.warning(),
+          preview != null
+            ? actions
+            : steps
+                .stream()
+                .map(PatternDraft::type)
+                .filter(
+                  t ->
+                    row.mode == PatternDraft.Mode.CONNECTED ||
+                    PatternDraft.standalone(t)
+                )
+                .distinct()
+                .toList(),
           row.category,
           steps,
           row.links,

@@ -122,6 +122,21 @@ public class Registry {
         check(parts.length <= 5000, "Too many parts");
         yield ok(JSON.createObjectNode().set("items", JSON.valueToTree(parts)));
       }
+      case "LIST_ITEM" -> {
+        var items = c.path("items");
+        var index = c.path("index");
+        check(
+          items.isArray() &&
+            index.isIntegralNumber() &&
+            index.canConvertToInt() &&
+            index.intValue() >= 0 &&
+            index.intValue() < items.size(),
+          "Select an index within the list, starting at zero"
+        );
+        yield ok(
+          JSON.createObjectNode().set("item", items.get(index.intValue()))
+        );
+      }
       case "TEXT_JOIN", "COUNT_ITEMS" -> {
         var items = c.path("items");
         check(items.isArray(), "Expected items array");
