@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 final class Composer {
 
   static final Pattern CONDITION = Pattern.compile(
-    "(?i)\\b(?:if|when|where)\\s+(?:the\\s+)?([a-z][a-z0-9_.]{0,63})\\s+(?:is\\s+)?(greater than|more than|over|above|exceeds|less than|below|under|at least|at most|equals|is|contains|>=|<=|==|=|>|<)\\s*['\"]?(-?\\d+(?:\\.\\d+)?|[a-z][a-z0-9_-]*)"
+    "(?i)\\b(?:if|when|whenever|where)\\s+(?:the\\s+)?(?:numeric\\s+)?(?:field\\s+)?([a-z][a-z0-9_.]{0,63})(?:\\s+|(?=[<>=]))(?:is\\s+)?(greater than or equal to|less than or equal to|greater than|more than|over|above|exceeds|less than|below|under|at least|at most|equals|is\\b|contains|>=|<=|==|=|>|<)\\s*['\"]?(-?\\d+(?:\\.\\d+)?|[a-z][a-z0-9_-]*)"
   );
   static final Pattern DELAY = Pattern.compile(
     "(?i)\\b(?:delay|wait)(?: for)? (\\d{1,5}) (seconds?|minutes?|hours?)\\b"
@@ -21,7 +21,7 @@ final class Composer {
   );
   static final Pattern URL = Pattern.compile("https://[^\\s,<>\"']+");
   static final Pattern ACTION = Pattern.compile(
-    "(?i)\\b(slack|discord|e-?mail|log|summari[sz]e|classify|remove duplicates|deduplicate|wait|delay|parse json)\\b"
+    "(?i)\\b(slack|discord|e-?mail|log|summari[sz]e|classify|remove duplicates|deduplicate|wait|delay|parse json|split (?:the )?(?:incoming )?text|count (?:the )?(?:unique )?items)\\b"
   );
   final ObjectNode graph = JSON.createObjectNode().put("schemaVersion", 1);
   final ArrayNode nodes = graph.putArray("nodes"),
@@ -81,6 +81,12 @@ final class Composer {
   }
 
   ObjectNode build(String prompt) {
+    if (!prompt.matches("(?is).*(remove duplicates|deduplicate).*")) {
+      prompt = prompt.replaceAll(
+        "(?i)\\bcount (?:the )?unique items\\b",
+        "remove duplicates then count items"
+      );
+    }
     String p = prompt.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     boolean scheduled = p.matches(
       ".*\\b(daily|hourly|every (hour|morning|day|weekday|\\d+ minutes?)|weekdays?)\\b.*"
@@ -152,8 +158,8 @@ final class Composer {
           "exceeds",
           ">" -> "gt";
         case "less than", "below", "under", "<" -> "lt";
-        case "at least", ">=" -> "gte";
-        case "at most", "<=" -> "lte";
+        case "greater than or equal to", "at least", ">=" -> "gte";
+        case "less than or equal to", "at most", "<=" -> "lte";
         case "contains" -> "contains";
         default -> "eq";
       };
@@ -213,7 +219,25 @@ final class Composer {
       check(nodes.size() < 30, "Split the request into smaller workflows");
       var c = obj();
       String word = m.group().toLowerCase(Locale.ROOT);
+      if (word.startsWith("split ")) word = "split text";
+      if (word.startsWith("count ")) word = "count items";
       String type = switch (word) {
+        case "split text" -> {
+          c.put("text", "{{trigger.text}}");
+          LocalModel.preserveSeparator(c, clause);
+          check(
+            c.has("separator"),
+            "Specify a separator, for example split text on commas."
+          );
+          yield "TEXT_SPLIT";
+        }
+        case "count items" -> {
+          c.put(
+            "items",
+            last.equals("trigger") ? "{{trigger.items}}" : "{{input.items}}"
+          );
+          yield "COUNT_ITEMS";
+        }
         case "slack", "discord" -> {
           c.put("text", "Workflow update: {{input}}");
           yield word.toUpperCase(Locale.ROOT) + "_WEBHOOK";

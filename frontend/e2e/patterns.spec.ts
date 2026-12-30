@@ -30,6 +30,22 @@ test("Search references and simulate a newly composed branch with an icon map", 
   );
   await page.getByText("Generate preview").click();
   await expect(page.locator(".blueprint .react-flow__node")).toHaveCount(5);
+  await page
+    .getByLabel("Refine this draft")
+    .fill("Change the threshold to 350");
+  await page.getByText("Apply change").click();
+  await expect(
+    page.locator(".blueprint .block").filter({ hasText: "Condition" }),
+  ).toContainText("350");
+  await page.getByLabel("Refine this draft").fill("Add Slack");
+  await page.getByText("Apply change").click();
+  await expect(page.locator(".draftRevision [role=alert]")).toContainText(
+    "Which path",
+  );
+  await page.getByText("Undo change").click();
+  await expect(
+    page.locator(".blueprint .block").filter({ hasText: "Condition" }),
+  ).toContainText("100");
   await page.getByText("Use draft").click();
   await expect(page.locator(".miniIcon svg")).toHaveCount(5);
   await expect(

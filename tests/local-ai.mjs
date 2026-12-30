@@ -26,6 +26,10 @@ await call("auth/register", {
 assert.equal((await call("ai/local")).ready, true);
 const cases = [
   [
+    "Split the incoming text on commas, remove duplicates and count the unique items. Start manually.",
+    [[{ text: "red,blue,red,green" }, { count: 3 }]],
+  ],
+  [
     "Manual trigger. Split trigger.text at each comma into items, then count the resulting items. Return just the count.",
     [[{ text: "red,green,blue" }, { count: 3 }]],
   ],
@@ -66,30 +70,49 @@ for (const [prompt, inputs] of cases) {
       JSON.stringify(draft.nodes.map((x) => [x.type, x.config])),
       JSON.stringify(sample),
     );
-    assert.equal(draft.nodes[0].type, "MANUAL_TRIGGER");
-    const wf = await call("workflows", draft);
-    for (const [trigger, expected] of inputs) {
-      const run = await call("workflows/" + wf.id + "/simulate", {
-        trigger,
-        mocks: {},
+    await verify(draft, inputs);
+    if (prompt.includes("warehouse")) {
+      const revised = await call("ai/generate", {
+        provider,
+        prompt,
+        draft,
+        sample,
+        change:
+          "Rename the output field depot to hub. Keep uppercase conversion and tracking exactly as they are.",
       });
-      let result;
-      for (let i = 0; i < 100; i++) {
-        result = await call("executions/" + run.id);
-        if (["SUCCEEDED", "FAILED"].includes(result.status)) break;
-        await sleep(200);
+      await verify(revised.draft, [
+        [
+          { warehouse: "lOn", parcel: 17 },
+          { hub: "LON", tracking: 17 },
+        ],
+      ]);
+    }
+    async function verify(draft, inputs) {
+      assert.equal(draft.nodes[0].type, "MANUAL_TRIGGER");
+      const wf = await call("workflows", draft);
+      for (const [trigger, expected] of inputs) {
+        const run = await call("workflows/" + wf.id + "/simulate", {
+          trigger,
+          mocks: {},
+        });
+        let result;
+        for (let i = 0; i < 100; i++) {
+          result = await call("executions/" + run.id);
+          if (["SUCCEEDED", "FAILED"].includes(result.status)) break;
+          await sleep(200);
+        }
+        assert.equal(result.status, "SUCCEEDED");
+        const active = result.nodes.filter((n) => n.status === "SUCCEEDED");
+        const last = active.find(
+          (n) =>
+            !draft.edges.some(
+              (e) =>
+                e.source === n.node && active.some((a) => a.node === e.target),
+            ),
+        );
+        assert.deepEqual(last.output, expected);
+        console.log("Verified", JSON.stringify(last.output));
       }
-      assert.equal(result.status, "SUCCEEDED");
-      const active = result.nodes.filter((n) => n.status === "SUCCEEDED");
-      const last = active.find(
-        (n) =>
-          !draft.edges.some(
-            (e) =>
-              e.source === n.node && active.some((a) => a.node === e.target),
-          ),
-      );
-      assert.deepEqual(last.output, expected);
-      console.log("Verified", JSON.stringify(last.output));
     }
   } catch (e) {
     failed++;

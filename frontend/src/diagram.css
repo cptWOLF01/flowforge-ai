@@ -1,3 +1,28 @@
+.draftRevision {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  display: grid;
+  gap: 10px;
+}
+.draftRevision textarea {
+  font: inherit;
+  font-weight: 400;
+  min-height: 70px;
+  resize: vertical;
+}
+.draftRevision button {
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.draftRevision p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.promptExamples {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
 .templateCards section {
   display: flex;
   flex-direction: column;

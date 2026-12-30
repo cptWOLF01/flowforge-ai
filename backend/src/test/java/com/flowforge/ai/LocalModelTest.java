@@ -19,6 +19,28 @@ class LocalModelTest {
     """;
 
   @Test
+  void bindsOmittedListsToTheirParent() {
+    var plan = json(
+      """
+      {"name":"Unique","sample":{"text":"a,b,a"},"steps":[
+      {"type":"MANUAL_TRIGGER","config":{}},
+      {"type":"TEXT_SPLIT","config":{"text":"{{trigger.text}}","separator":","}},
+      {"type":"REMOVE_DUPLICATES","config":{}},
+      {"type":"COUNT_ITEMS","config":{}}]}
+      """
+    );
+    var result = LocalModel.compile(
+      plan,
+      "Split text on commas and count unique items"
+    );
+    assertEquals(
+      "{{input.items}}",
+      result.graph().at("/nodes/2/config/items").asText()
+    );
+    DraftCheck.verify(result.graph(), result.sample());
+  }
+
+  @Test
   void preservesExplicitSeparator() {
     var plan = json(
       START +

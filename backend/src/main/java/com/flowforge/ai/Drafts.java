@@ -44,11 +44,15 @@ public class Drafts {
 
   @PostMapping("/api/v1/ai/generate")
   Object draft(@RequestBody JsonNode request) throws Exception {
-    String prompt = required(request, "prompt");
-    check(prompt.length() < 3000, "Shorten the prompt");
+    String prompt = required(request, "prompt").strip();
+    String change = request.path("change").asText("").strip();
+    check(
+      prompt.length() + change.length() < 3000 && change.length() <= 500,
+      "Shorten the prompt or change."
+    );
     Workflows.safe(request);
     if (
-      prompt
+      (prompt + " " + change)
         .toLowerCase(Locale.ROOT)
         .matches(
           "(?s).*(execute[ _-]*command|read[ _-]*binary[ _-]*file|move[ _-]*binary[ _-]*data).*"
@@ -61,14 +65,59 @@ public class Drafts {
       selected.isBlank() || selected.equals("qwen"),
       "Unknown local provider"
     );
+    String previous = "";
+    if (!change.isBlank()) {
+      check(
+        request.path("draft") instanceof ObjectNode &&
+          request.path("draft").path("nodes").size() <= 30 &&
+          request.path("draft").toString().length() < 64000,
+        "Provide a small draft to revise."
+      );
+      var current = (ObjectNode) request.get("draft");
+      for (var n : current.path("nodes"))
+        check(
+          !n.path("config").hasNonNull("credentialId"),
+          "Remove credentials before revising a draft."
+        );
+      var sample = request.path("sample");
+      check(
+        request.path("credentialId").asText("").isEmpty(),
+        "Revisions are local only."
+      );
+      if (selected.equals("qwen")) check(
+        sample.isObject() && sample.toString().length() < 8192,
+        "Provide the previous sample."
+      );
+      var edited = DraftRevision.edit(current, change);
+      if (edited != null) {
+        if (selected.equals("qwen")) DraftCheck.verify(edited, sample);
+        var answer = JSON.createObjectNode()
+          .put("local", true)
+          .put("provider", "edit")
+          .put(
+            "warning",
+            "Applied the requested edit locally. Review the changed steps and test before publishing."
+          );
+        answer.set("draft", edited);
+        if (selected.equals("qwen")) answer.set("sample", sample);
+        return answer;
+      }
+      check(
+        selected.equals("qwen"),
+        "Try “Change the threshold to 80”, “Run every weekday at 9 am”, “Add Slack” or edit your original prompt."
+      );
+      previous = DraftRevision.compact(current, sample);
+    }
     if (selected.equals("qwen")) {
       check(
         request.path("credentialId").asText("").isBlank(),
         "Local AI does not use credentials."
       );
-      var result = model.generate(prompt);
+      var result = change.isBlank()
+        ? model.generate(prompt)
+        : model.generate(prompt, previous, change);
       String warning =
-        "Qwen3 4B · Local inference. Verify the sample input, destinations and branches before publishing.";
+        "Sample path checked locally with simulated services. Review destinations and test other branches before publishing.";
       try {
         vault.validate(owner(), result.graph(), false);
       } catch (RuntimeException ex) {
@@ -184,6 +233,8 @@ public class Drafts {
       p.matches(
         "(?s).*\\b(if|otherwise|unless|delay|wait|classify|summari[sz]e|log|deduplicate|parse json|weekday|weekdays)\\b.*"
       ) ||
+      p.contains("split ") ||
+      p.contains("count ") ||
       p.contains("https://") ||
       p.contains("every ") ||
       p.contains(" at ");

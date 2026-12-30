@@ -152,6 +152,15 @@ The browser and workers verified list selection, counting and a named output ass
 
 Final local verification passed 42 Java tests, 3 frontend unit tests, 8 browser scenarios across two batches, all 9 curated smoke runs and all 46 connected simulations. The automated checks used no paid API credentials or AWS deployment.
 
+## Prompt-based revisions and sample checks
+
+Local verification passed for 46 backend tests, 3 frontend unit tests, 8 browser scenarios and the smoke suite. Two browser scenarios passed on sequential rerun after concurrent sessions hit the sign-in limit. The rebuilt planner passed all 7 output checks from five Qwen prompts and one follow-up, including the threshold boundary and the unique-count regression. The two prompt browser scenarios also passed again on the final build.
+
+* Generated local previews support follow-up requests and up to ten undo steps. Threshold changes, daily and weekday schedules, Slack and Discord swaps, and branch-specific notifications or logging use direct edits. An ambiguous branch request leaves the draft unchanged and asks for a path.
+* Local Qwen can rewrite a draft using the current steps, routes, sample and requested change. The planner checks a generated sample with simulated services and can retry once after validation fails. A preview stays inactive until the user approves, publishes and activates it.
+* The offline composer recognizes more numeric comparisons and unique counts. Qwen plans can recover a missing list binding from a parent that returns items. See [local prompt examples](docs/LOCAL_AI.md).
+* Review field mappings and destinations after free-form revisions. A successful sample checks only the path taken by that input. Real connector delivery and other branches require separate verification.
+
 ## Remaining boundaries
 
 * The private TLS lab blocks external access. Live provider contracts, managed secret projection, production egress allowlists, physical host loss, database promotion and multi-hour soak remain unverified. External generation requires an authorized credential.

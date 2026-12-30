@@ -98,6 +98,17 @@ export function Workspace({
   const starter = starters.data?.find((g) => g.name === starterName);
   const [modelSample, setModelSample] = useState<Row>();
   const [issue, setIssue] = useState("");
+  const [change, editChange] = useState("");
+  const [undo, setUndo] = useState<
+    {
+      graph: Graph;
+      sample?: Row;
+      warning: string;
+      suggestions: string[];
+      description: string;
+    }[]
+  >([]);
+  const [answer, respond] = useState("");
   const generation = useRef(0);
   const availability = useData<{ ready: boolean }>(
     dialog === "Generate draft" ? "ai/local" : "",
@@ -124,6 +135,9 @@ export function Workspace({
     generation.current++;
     loading(false);
     setModelSample(undefined);
+    setUndo([]);
+    editChange("");
+    respond("");
     setIssue("");
     isLocal(false);
     suggest([]);
@@ -542,10 +556,108 @@ export function Workspace({
         >
           {preview ? (
             <Diagram
+              key={description.length}
+              busy={busy}
+              revise={
+                dialog === "Generate draft" && local ? (
+                  <form
+                    className="draftRevision"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!change.trim() || busy) return;
+                      const token = ++generation.current;
+                      setIssue("");
+                      loading(true);
+                      try {
+                        const res = await post("ai/generate", {
+                          prompt: description,
+                          change,
+                          draft: preview,
+                          sample: modelSample,
+                          provider: modelSample ? "qwen" : "",
+                        });
+                        if (token !== generation.current) return;
+                        setUndo((previous) =>
+                          [
+                            ...previous,
+                            {
+                              graph: preview,
+                              sample: modelSample,
+                              warning,
+                              suggestions,
+                              description,
+                            },
+                          ].slice(-10),
+                        );
+                        describe(description + "\n" + change.trim());
+                        editChange("");
+                        show(arrange(res.draft));
+                        setModelSample(res.sample);
+                        warn(res.warning);
+                        suggest(res.suggestions || []);
+                      } catch (err) {
+                        if (token === generation.current)
+                          setIssue(
+                            err instanceof Error
+                              ? err.message
+                              : "Could not revise the draft.",
+                          );
+                      } finally {
+                        if (token === generation.current) loading(false);
+                      }
+                    }}
+                  >
+                    <label>
+                      Refine this draft
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        value={change}
+                        readOnly={busy}
+                        onChange={(e) => editChange(e.target.value)}
+                        placeholder={
+                          preview.nodes.some((n) => n.type === "IF")
+                            ? "Change the threshold to 80"
+                            : "Run every weekday at 9 am"
+                        }
+                      />
+                    </label>
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        disabled={busy || !change.trim()}
+                      >
+                        {busy ? "Updating…" : "Apply change"}
+                      </button>
+                      {undo.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            const last = undo.at(-1)!;
+                            show(last.graph);
+                            setModelSample(last.sample);
+                            warn(last.warning);
+                            suggest(last.suggestions);
+                            describe(last.description);
+                            setUndo(undo.slice(0, -1));
+                            editChange("");
+                            setIssue("");
+                          }}
+                        >
+                          Undo change
+                        </button>
+                      )}
+                    </div>
+                    {issue && <p role="alert">{issue}</p>}
+                  </form>
+                ) : undefined
+              }
               graph={preview}
               modelSample={modelSample}
               suggestions={suggestions}
               extend={(action) => {
+                if (busy) return;
                 describe(description + " then " + action);
                 show(undefined);
               }}
@@ -553,7 +665,13 @@ export function Workspace({
               warning={warning}
               accept={() => act(() => create(preview))}
               back={
-                dialog === "Generate draft" ? () => show(undefined) : undefined
+                dialog === "Generate draft"
+                  ? () => {
+                      show(undefined);
+                      setIssue("");
+                      editChange("");
+                    }
+                  : undefined
               }
             />
           ) : (
@@ -566,6 +684,17 @@ export function Workspace({
                     return create(blank(String(form.name)));
                   if (dialog === "Generate draft") {
                     if (busy) return;
+                    const prompt =
+                      String(form.prompt) +
+                      (answer.trim() ? "\n" + answer.trim() : "");
+                    if (prompt.length > 2999) {
+                      setIssue("Shorten the prompt and answer.");
+                      return;
+                    }
+                    form.prompt = prompt;
+                    describe(prompt);
+                    respond("");
+                    setUndo([]);
                     const token = ++generation.current;
                     setIssue("");
                     loading(true);
@@ -685,6 +814,18 @@ export function Workspace({
                 </div>
               )}
               {issue && <p role="alert">{issue}</p>}
+              {dialog === "Generate draft" &&
+                issue.startsWith("Qwen asks:") && (
+                  <label>
+                    Answer the question
+                    <input
+                      value={answer}
+                      onChange={(e) => respond(e.target.value)}
+                      maxLength={500}
+                      placeholder="Add the missing detail"
+                    />
+                  </label>
+                )}
               <button
                 className="primary"
                 disabled={
@@ -774,6 +915,30 @@ function Generate({
             >
               Try a humidity alert
             </button>
+          )}
+          {!busy && (
+            <div className="actions promptExamples">
+              <button
+                type="button"
+                onClick={() =>
+                  describe(
+                    "Split the incoming text on commas, remove duplicates and count the unique items. Start manually.",
+                  )
+                }
+              >
+                Count unique items
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  describe(
+                    "When a webhook arrives, if amount is at least 5000 notify Slack, otherwise log the request.",
+                  )
+                }
+              >
+                Route large orders
+              </button>
+            </div>
           )}
         </div>
       )}

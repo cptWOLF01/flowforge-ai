@@ -102,56 +102,107 @@ final class LocalModel {
   }
 
   Result generate(String prompt) {
+    return generate(prompt, "", "");
+  }
+
+  Result generate(String prompt, String previous, String change) {
     check(enabled, "Local Qwen is not enabled on this server.");
     check(slot.tryAcquire(), "The local model is busy. Try again shortly.");
     try {
-      var body = JSON.createObjectNode()
-        .put("model", "qwen-local")
-        .put("temperature", 0)
-        .put("max_tokens", 1000);
-      body
-        .putObject("response_format")
-        .put("type", "json_object")
-        .set("schema", schema);
-      var messages = body.putArray("messages");
-      messages
-        .addObject()
-        .put("role", "system")
-        .put("content", plannerInstructions(prompt));
-      messages.addObject().put("role", "user").put("content", prompt);
-      var request = HttpRequest.newBuilder(
-        URI.create(BASE + "/v1/chat/completions")
-      )
-        .timeout(Duration.ofSeconds(108))
-        .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-        .build();
-      var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-      check(
-        response.statusCode() == 200,
-        "Local inference failed. Check model availability or shorten the prompt."
-      );
-      var choice = json(response.body()).at("/choices/0");
-      check(
-        "stop".equals(choice.path("finish_reason").asText()),
-        "The draft was too long. Split your request into fewer steps."
-      );
-      JsonNode result;
-      try {
-        result = JSON.reader()
-          .with(
-            com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION
-          )
-          .with(
-            com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS
-          )
-          .readTree(required(choice.path("message"), "content"));
-      } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-        throw new IllegalArgumentException(
-          "Invalid plan from the local model. Try simpler steps."
+      long deadline = System.nanoTime() + Duration.ofSeconds(105).toNanos();
+      String task = change.isBlank()
+        ? prompt
+        : "Original request: " +
+          prompt +
+          "\nExisting inactive workflow: " +
+          previous +
+          "\nRequested change: " +
+          change +
+          "\nReturn the complete updated plan. Preserve all unrelated steps, routes and sample fields. The latest change overrides the original request.";
+      String correction = "";
+      for (int attempt = 0; attempt < 2; attempt++) {
+        var body = JSON.createObjectNode()
+          .put("model", "qwen-local")
+          .put("temperature", 0)
+          .put("max_tokens", 1000);
+        body
+          .putObject("response_format")
+          .put("type", "json_object")
+          .set("schema", schema);
+        var messages = body.putArray("messages");
+        messages
+          .addObject()
+          .put("role", "system")
+          .put(
+            "content",
+            plannerInstructions(
+              change.isBlank() ? prompt : prompt + " " + change
+            )
+          );
+        messages
+          .addObject()
+          .put("role", "user")
+          .put("content", task + correction);
+        var request = HttpRequest.newBuilder(
+          URI.create(BASE + "/v1/chat/completions")
+        )
+          .timeout(Duration.ofNanos(Math.max(1, deadline - System.nanoTime())))
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+          .build();
+        var response = client.send(
+          request,
+          HttpResponse.BodyHandlers.ofString()
         );
+        check(
+          response.statusCode() == 200,
+          "Local inference failed. Check model availability or shorten the prompt."
+        );
+        var choice = json(response.body()).at("/choices/0");
+        check(
+          "stop".equals(choice.path("finish_reason").asText()),
+          "The draft was too long. Split your request into fewer steps."
+        );
+        JsonNode result;
+        try {
+          result = JSON.reader()
+            .with(
+              com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION
+            )
+            .with(
+              com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS
+            )
+            .readTree(required(choice.path("message"), "content"));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+          throw new IllegalArgumentException(
+            "Invalid plan from the local model. Try simpler steps."
+          );
+        }
+        if (result.has("question")) return compile(result, prompt);
+        try {
+          var compiled = compile(
+            result,
+            prompt + "\n" + change,
+            change.isBlank() ? prompt : change
+          );
+          checkIntent(compiled.graph(), prompt + " " + change);
+          DraftCheck.verify(compiled.graph(), compiled.sample());
+          return compiled;
+        } catch (IllegalArgumentException invalid) {
+          if (
+            attempt > 0 ||
+            deadline - System.nanoTime() < Duration.ofSeconds(20).toNanos()
+          ) throw invalid;
+          String reason = String.valueOf(invalid.getMessage());
+          correction =
+            "\nYour previous plan failed validation. " +
+            (reason.startsWith("Sample failed at")
+              ? reason
+              : "Check configuration keys, upstream fields and branch indexes.") +
+            " Generate a corrected plan from scratch with matching sample data. If information is missing ask one question.";
+        }
       }
-      return compile(result, prompt);
+      throw new IllegalStateException("No validated draft");
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalArgumentException("Local generation interrupted.");
@@ -210,7 +261,47 @@ final class LocalModel {
       "(?m)^(?:TEXT_SPLIT|TEXT_REPLACE|COUNT_ITEMS) [^\\r\\n]*\\R",
       ""
     );
+    String lower = prompt.toLowerCase(Locale.ROOT);
+    if (lower.contains("duplicate") || lower.contains("unique")) base =
+      base.replace(
+        "REMOVE_DUPLICATES {\"items\":\"{{input.items}}\",\"key\":\"id\"} returns items.",
+        "REMOVE_DUPLICATES {\"items\":\"{{input.items}}\"} returns items. For plain strings never set key. For unique counts use REMOVE_DUPLICATES before COUNT_ITEMS. Each step consumes the previous step's items."
+      );
     return base + Patterns.routingHint(prompt);
+  }
+
+  static void checkIntent(ObjectNode graph, String request) {
+    String p = request.toLowerCase(Locale.ROOT);
+    for (var node : graph.path("nodes")) {
+      String type = Plan.type(node);
+      if (
+        type.equals("REMOVE_DUPLICATES") &&
+        p.contains("split") &&
+        !p.contains(" by ") &&
+        !p.contains(" key ")
+      ) ((ObjectNode) node.get("config")).remove("key");
+      if (type.equals("SMTP_EMAIL")) check(
+        p.matches("(?s).*\\b(e-?mails?|mail|gmail|smtp|receipt)\\b.*"),
+        "Confirm whether the workflow should send an email."
+      );
+      if (type.equals("SLACK_WEBHOOK") || type.equals("DISCORD_WEBHOOK")) check(
+        p.contains(type.split("_")[0].toLowerCase(Locale.ROOT)),
+        "Name the delivery channel in your prompt."
+      );
+    }
+    if (p.matches("(?s).*\\b(otherwise|else)\\b.*")) {
+      boolean alternative = false;
+      for (var edge : graph.path("edges"))
+        if (Plan.route(edge).equals("false")) alternative = true;
+      check(alternative, "Specify separate actions for both outcomes.");
+    }
+    if (p.contains("unique items") || p.contains("remove duplicates")) check(
+      graph
+        .path("nodes")
+        .findValuesAsText("type")
+        .contains("REMOVE_DUPLICATES"),
+      "Specify how to remove duplicates."
+    );
   }
 
   static void preserveSeparator(ObjectNode config, String prompt) {
@@ -233,6 +324,14 @@ final class LocalModel {
   }
 
   static Result compile(JsonNode plan, String prompt) {
+    return compile(plan, prompt, prompt);
+  }
+
+  private static Result compile(
+    JsonNode plan,
+    String prompt,
+    String instruction
+  ) {
     Workflows.safe(plan);
     if (plan.has("question")) throw new IllegalArgumentException(
       "Qwen asks: " +
@@ -274,10 +373,10 @@ final class LocalModel {
           .stream()
           .filter("TEXT_SPLIT"::equals)
           .count() == 1
-      ) preserveSeparator((ObjectNode) config, prompt);
+      ) preserveSeparator((ObjectNode) config, instruction);
       if (Set.of("IF", "FILTER", "VALIDATION").contains(type)) preserveLimit(
         (ObjectNode) config,
-        prompt
+        instruction
       );
       var defaults = Catalog.types.get(type).defaults();
       config
@@ -345,6 +444,18 @@ final class LocalModel {
         route = "success";
       }
       check(from >= 0 && from < i, "Steps may reference only earlier steps.");
+      // These producers return a single list. Bind absent inputs to the actual parent.
+      String sourceType = steps.get(from).path("type").asText();
+      if (
+        Set.of("REMOVE_DUPLICATES", "COUNT_ITEMS", "TEXT_JOIN").contains(
+          type
+        ) &&
+        Set.of("TEXT_SPLIT", "REMOVE_DUPLICATES", "ARRAY_FILTER").contains(
+          sourceType
+        ) &&
+        config.path("items").asText("").isBlank() &&
+        !config.path("items").isContainerNode()
+      ) ((ObjectNode) config).put("items", "{{input.items}}");
       check(
         steps.get(from).path("type").asText().equals("IF")
           ? Set.of("true", "false").contains(route)

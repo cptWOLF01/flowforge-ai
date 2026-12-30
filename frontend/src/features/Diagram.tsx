@@ -554,6 +554,8 @@ export function Lanes({ graph: g }: { graph: Graph }) {
   );
 }
 export function Diagram({
+  revise,
+  busy = false,
   graph: g,
   modelSample,
   warning,
@@ -563,6 +565,8 @@ export function Diagram({
   suggestions,
   extend,
 }: {
+  revise?: import("react").ReactNode;
+  busy?: boolean;
   suggestions: string[];
   modelSample?: Row;
   extend: (action: string) => void;
@@ -632,6 +636,7 @@ export function Diagram({
       </div>
       <div className="guide">
         <div className="guideBody">
+          {revise}
           <h3>Workflow steps</h3>
           {g.nodes.map((v, i) => (
             <button
@@ -704,8 +709,12 @@ export function Diagram({
           </details>
         </div>
         <div className="guideFoot">
-          {back && <button onClick={back}>Edit prompt</button>}
-          <button className="primary" onClick={accept}>
+          {back && (
+            <button disabled={busy} onClick={back}>
+              Edit prompt
+            </button>
+          )}
+          <button className="primary" disabled={busy} onClick={accept}>
             Use draft
           </button>
         </div>

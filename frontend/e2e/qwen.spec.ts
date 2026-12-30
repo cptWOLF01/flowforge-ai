@@ -36,6 +36,17 @@ test("Local Qwen creates a fresh workflow and carries the sample into simulation
   expect(body.sample.airport).toBeTruthy();
   await expect(page.locator(".mapTitle")).toContainText("QWEN3");
   await page.screenshot({ path: "test-results/qwen.png" });
+  await page
+    .getByLabel("Refine this draft")
+    .fill("Run every weekday at 9 am IST");
+  await page.getByText("Apply change").click();
+  await expect(page.locator(".blueprint .block").first()).toContainText(
+    "Asia/Kolkata",
+  );
+  await page.getByText("Undo change").click();
+  await expect(page.locator(".blueprint .block").first()).toContainText(
+    "Manual Trigger",
+  );
   await page.getByText("Use draft").click();
   await page.getByRole("button", { name: "Test", exact: true }).click();
   const input = page.locator(".testBench textarea");

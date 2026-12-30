@@ -2,6 +2,16 @@
 
 The optional planner uses [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507), an Apache-2.0 model, in the [Unsloth Q4_K_M quantization](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9). The [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) runs on CPU with six threads, one inference slot, a 4,096-token context and a 5 GiB container memory limit. The tested Docker Desktop VM had approximately 11.5 GiB available for all containers.
 
+## Build and refine a draft
+
+Describe the trigger, input fields, decision and desired result for each path. For example, try “Webhook, if amount exceeds 100 then Slack and Discord otherwise log”. In the preview, use **Refine this draft** and **Apply change**. Try “Change the threshold to 350” and then “Add Discord on the false branch”. **Undo change** restores the previous preview. Test with amounts of 350 and 351 to check both paths before saving.
+
+Both local providers can edit a single numeric threshold, swap Slack and Discord, add a notification or log, and change a manual or scheduled trigger to a daily or weekday schedule. A schedule needs its own source of data. Use a webhook for incoming events. When the destination path is ambiguous, specify the true or false branch.
+
+Qwen can also revise field mappings and other steps using the current draft and sample as context. For example, try “Rename the output field depot to hub. Keep uppercase conversion and tracking exactly as they are.” Review all steps after a free-form rewrite. Use synthetic data only.
+
+Qwen checks the path reached by its sample using simulated services and can retry an invalid plan once within the time budget. This check cannot verify every branch, real delivery or whether the result captures every detail of your request. Preview changes do not publish the workflow.
+
 ## Run
 
 Qwen receives a short routing example only when recognized actions match a supported connected pattern. Data prompts can use literal splitting, joining and replacement, item counting, decimal rounding and UTF-8 Base64 encoding. For example, ask “Manual trigger. Split trigger.text at each comma into items, then count the resulting items. Return just the count.” Test with `{"text":"red,green,blue"}` as the trigger payload. The expected output is `{"count":3}`.
