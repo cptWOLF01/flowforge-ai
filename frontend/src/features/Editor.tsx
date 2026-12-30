@@ -89,7 +89,16 @@ function Studio({ initial, theme }: { initial: Row; theme: ReactNode }) {
               (n: Row) => n.config.left === "{{trigger.sizeBytes}}",
             )
           ? { fileName: "report.csv", sizeBytes: 1024 }
-          : { value: true, email: "demo@example.org", action: "opened" },
+          : initial.draft.nodes.some(
+                (n: Row) => n.id === "results" && n.type === "JSON_MAPPER",
+              )
+            ? {
+                ...sample.trigger,
+                ...("confirmDelivery" in sample.trigger
+                  ? { confirmDelivery: false }
+                  : {}),
+              }
+            : { value: true, email: "demo@example.org", action: "opened" },
     }),
     [sampleKey, resetSample] = useState(0),
     [version, publish] = useState(initial.published),

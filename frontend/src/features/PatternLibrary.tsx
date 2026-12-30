@@ -3,6 +3,7 @@ import { Search, CornerDownRight, ArrowRight } from "lucide-react";
 import { useData, api, act, label, type Graph } from "../api";
 
 type Pattern = {
+  description: string;
   id: number;
   mode: "CONNECTED" | "PARTIAL" | "REFERENCE";
   actions: string[];
@@ -186,11 +187,13 @@ export function PatternLibrary({
                     {p.steps.length > 5 && "+" + (p.steps.length - 5)}
                   </span>
                   <small>
-                    {p.mode === "CONNECTED"
-                      ? "Connected draft"
-                      : p.mode === "PARTIAL"
-                        ? "Partial starter"
-                        : "Reference only"}
+                    {p.description.startsWith("Local adaptation")
+                      ? "Local adaptation"
+                      : p.mode === "CONNECTED"
+                        ? "Connected draft"
+                        : p.mode === "PARTIAL"
+                          ? "Partial starter"
+                          : "Reference only"}
                   </small>
                 </summary>
                 <p>
@@ -200,11 +203,16 @@ export function PatternLibrary({
                 {p.mode !== "REFERENCE" && (
                   <div className="starter">
                     <strong>{p.actions.map(label).join(" · ")}</strong>
+                    {p.description.startsWith("Local adaptation") && (
+                      <p>
+                        Only the actions listed above are included. The source
+                        step list below is for comparison.
+                      </p>
+                    )}
                     <p>
                       {p.mode === "CONNECTED"
                         ? "Preserves the recorded main connections with sample settings."
-                        : "Only the actions listed here are included. Each runs independently from a manual trigger. Original rules and connections are excluded."}{" "}
-                      Test with mock data before connecting services.
+                        : p.description}
                     </p>
                     <button
                       onClick={() =>
@@ -216,9 +224,11 @@ export function PatternLibrary({
                         })
                       }
                     >
-                      {p.mode === "CONNECTED"
-                        ? "Preview connected draft"
-                        : "Preview partial starter"}{" "}
+                      {p.description.startsWith("Local adaptation")
+                        ? "Preview local adaptation"
+                        : p.mode === "CONNECTED"
+                          ? "Preview connected draft"
+                          : "Preview partial starter"}{" "}
                       <ArrowRight />
                     </button>
                   </div>

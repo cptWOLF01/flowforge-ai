@@ -69,6 +69,22 @@ export function example(g: Graph, modelSample?: Row) {
       mocks[n.id] = { simulated: true };
   }
   const fields: Row = {};
+  if (g.nodes.some((n) => n.type === "LIST_ITEM")) {
+    fields.index = 0;
+    fields.items = ["red", "green", "blue"];
+  }
+  if (g.nodes.some((n) => n.config.left === "{{trigger.confirmDelivery}}")) {
+    fields.confirmDelivery = true;
+    fields.message = "Sample update";
+  }
+  if (
+    g.nodes.some(
+      (n) =>
+        n.config.fields?.text === "{{trigger.text|trim}}" ||
+        n.config.prompt === "{{trigger.text}}",
+    )
+  )
+    fields.text = "  Project update  ";
   if (g.nodes.some((n) => n.type === "DATE_FORMATTER"))
     fields.date = "2026-02-17";
   if (
@@ -130,11 +146,49 @@ function phase(t: string) {
         ARRAY_FILTER: "Filter",
         REMOVE_DUPLICATES: "Deduplication",
         TEXT_FORMATTER: "Report",
+        TEXT_SPLIT: "Split",
+        TEXT_REPLACE: "Clean",
+        TEXT_JOIN: "Combine",
+        COUNT_ITEMS: "Measure",
+        LIST_ITEM: "Select",
+        ROUND_NUMBER: "Calculate",
+        BASE64_ENCODE: "Encode",
+        DATE_FORMATTER: "Format",
+        JSON_MAPPER: "Map",
+        DELAY: "Wait",
       } as Row
     )[t] || "Transform"
   );
 }
 function title(n: Step) {
+  if (n.type === "JSON_MAPPER") {
+    if (n.id === "results") return "Collect results";
+    if (n.id === "responseItems") return "Extract items";
+    if (n.id === "report") return "Build report";
+    if (n.id === "message") return "Trim text";
+  }
+  if (
+    n.type === "VALIDATION" &&
+    n.config.left === "{{trigger.confirmDelivery}}"
+  )
+    return "Confirm delivery";
+  if (n.type === "TEXT_FORMATTER" && n.id === "display") return "Show result";
+  if (n.type === "TEXT_FORMATTER" && n.id === "outgoing")
+    return "Prepare message";
+  const names: Record<string, string> = {
+    TEXT_SPLIT: "Split text",
+    TEXT_JOIN: "Join items",
+    TEXT_REPLACE: "Replace text",
+    COUNT_ITEMS: "Count items",
+    LIST_ITEM: "Select item",
+    BASE64_ENCODE: "Encode Base64",
+    DATE_FORMATTER: "Format date",
+    TEXT_FORMATTER: "Format text",
+    JSON_MAPPER: "Map fields",
+    SLACK_WEBHOOK: "Notify Slack",
+    DISCORD_WEBHOOK: "Notify Discord",
+  };
+  if (names[n.type]) return names[n.type];
   const left = String(n.config.left || "");
   if (n.type === "VALIDATION" && left === "{{trigger.email}}")
     return "Check email";
@@ -148,7 +202,23 @@ function title(n: Step) {
   return label(n.type);
 }
 function guide(n: Step) {
+  if (n.type === "JSON_MAPPER" && n.id === "results")
+    return "Collects the outputs of the active branches into one JSON object. Inspect this step after a test to see the final result.";
+  if (n.type === "LIST_ITEM")
+    return "Selects a list entry using the supplied index. The first item has index zero.";
   switch (n.type) {
+    case "TEXT_SPLIT":
+      return "Splits text into an array named items using the chosen separator.";
+    case "TEXT_JOIN":
+      return "Combines the incoming items into one text value.";
+    case "COUNT_ITEMS":
+      return "Returns the number of entries in the incoming list.";
+    case "TEXT_REPLACE":
+      return "Replaces every exact match in the supplied text.";
+    case "BASE64_ENCODE":
+      return "Encodes the incoming UTF-8 text as Base64.";
+    case "ROUND_NUMBER":
+      return "Rounds a number to the selected decimal precision.";
     case "WEBHOOK_TRIGGER":
       return "Receives a signed JSON payload. Use the sample trigger below to test without a sender.";
     case "MANUAL_TRIGGER":
@@ -175,7 +245,33 @@ function guide(n: Step) {
 }
 export function caption(n: Step) {
   const c = n.config;
+  if (n.type === "LIST_ITEM") return "List + index → item";
+  if (n.type === "TEXT_FORMATTER" && n.id === "outgoing") return "Trim message";
+  if (n.type === "TEXT_FORMATTER" && n.id === "display")
+    return "Formatted text";
+  if (n.type === "JSON_MAPPER" && n.id === "results") {
+    const names = Object.keys(c.fields ?? {});
+    return names.length === 1 ? label(names[0]) : names.length + " outputs";
+  }
   switch (n.type) {
+    case "TEXT_SPLIT":
+      return c.separator === ","
+        ? "Comma → items"
+        : "Split on " + JSON.stringify(c.separator);
+    case "TEXT_JOIN":
+      return "Join with " + JSON.stringify(c.separator);
+    case "TEXT_REPLACE":
+      return c.find + " → " + (c.replacement || "remove");
+    case "COUNT_ITEMS":
+      return "Items → count";
+    case "BASE64_ENCODE":
+      return "UTF-8 → Base64";
+    case "ROUND_NUMBER":
+      return c.places + " decimal places";
+    case "DATE_FORMATTER":
+      return c.pattern;
+    case "DELAY":
+      return c.seconds + " seconds";
     case "MANUAL_TRIGGER":
       return "Start on demand";
     case "WEBHOOK_TRIGGER":
@@ -236,7 +332,8 @@ function Block({ data, selected }: NodeProps<Node<Row>>) {
               "default",
             ]
           : ["success"];
-  if (!t.endsWith("_TRIGGER") && t !== "STOP") ports.push("error");
+  if (!t.endsWith("_TRIGGER") && t !== "STOP" && !data.previewOnly)
+    ports.push("error");
   return (
     <div
       className={"block " + (selected ? "chosen " : "") + (data.state || "")}
@@ -267,7 +364,32 @@ function Block({ data, selected }: NodeProps<Node<Row>>) {
   );
 }
 function Wire(props: EdgeProps) {
-  const [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 10 });
+  let [path, x, y] = getSmoothStepPath({ ...props, borderRadius: 10 });
+  // Route long dependencies around intervening cards, including the animated packet.
+  if (
+    typeof props.data?.via === "number" &&
+    props.targetX - props.sourceX > 160
+  ) {
+    const a = props.sourceX + 54,
+      b = props.targetX - 54;
+    y = props.data.via;
+    x = (a + b) / 2;
+    path =
+      "M" +
+      props.sourceX +
+      " " +
+      props.sourceY +
+      " H" +
+      a +
+      " V" +
+      y +
+      " H" +
+      b +
+      " V" +
+      props.targetY +
+      " H" +
+      props.targetX;
+  }
   const color = props.selected
     ? "#ea9c32"
     : props.data?.muted
@@ -288,15 +410,17 @@ function Wire(props: EdgeProps) {
           <animateMotion dur="1.8s" repeatCount="indefinite" path={path} />
         </circle>
       )}
-      <text
-        x={x}
-        y={y - 11}
-        textAnchor="middle"
-        className="wireLabel"
-        style={{ fill: color }}
-      >
-        {String(props.label)}
-      </text>
+      {props.label && (
+        <text
+          x={x}
+          y={y - 11}
+          textAnchor="middle"
+          className="wireLabel"
+          style={{ fill: color }}
+        >
+          {String(props.label)}
+        </text>
+      )}
     </>
   );
 }
@@ -310,6 +434,8 @@ export function wires(
 ) {
   const states = new Map(steps?.map((s) => [s.node, s]));
   const types = new Map(g.nodes.map((n) => [n.id, n.type]));
+  const outgoing = Map.groupBy(g.edges, (e) => e.source);
+  const points = new Map(g.nodes.map((n) => [n.id, n.position]));
   return g.edges.map((e) => {
     const s = states.get(e.source),
       d = states.get(e.target),
@@ -332,13 +458,50 @@ export function wires(
           FILTER: "match",
           ARRAY_FILTER: "items",
           JSON_MAPPER: "fields",
+          TEXT_SPLIT: "items",
+          TEXT_JOIN: "text",
+          TEXT_REPLACE: "text",
+          REMOVE_DUPLICATES: "items",
+          COUNT_ITEMS: "count",
+          LIST_ITEM: "item",
+          TEXT_FORMATTER: "text",
+          SMTP_EMAIL: "receipt",
+          SLACK_WEBHOOK: "receipt",
+          DISCORD_WEBHOOK: "receipt",
+          ROUND_NUMBER: "number",
+          DATE_FORMATTER: "date",
+          BASE64_ENCODE: "encoded",
         } as Row
       )[types.get(e.source) || ""] || "data";
+    const start = points.get(e.source),
+      end = points.get(e.target);
+    let via: number | undefined;
+    if (start && end && end.x - start.x > 500) {
+      const between = g.nodes.filter(
+        (n) => n.position.x > start.x + 220 && n.position.x < end.x - 220,
+      );
+      if (between.length) {
+        const above = Math.min(...between.map((n) => n.position.y)) - 90;
+        const below = Math.max(...between.map((n) => n.position.y)) + 174;
+        const sourceY = start.y + 59;
+        via =
+          sourceY <= above || sourceY >= below
+            ? sourceY
+            : sourceY - above < below - sourceY
+              ? above
+              : below;
+      }
+    }
     return {
       ...e,
       type: "wire",
-      label: route === "success" ? name : route,
-      data: { taken, muted },
+      label:
+        route === "success"
+          ? outgoing.get(e.source)!.length > 1
+            ? ""
+            : name
+          : route,
+      data: { taken, muted, via },
       animated:
         preview ||
         (replay && taken && !!d?.started) ||
@@ -361,25 +524,27 @@ export function Lanes({ graph: g }: { graph: Graph }) {
     cols.some(([x], i) => i && +x - Number(cols[i - 1][0]) < 248)
   )
     return null;
-  const ys = g.nodes.map((n) => n.position.y),
-    top = Math.min(...ys) - 68;
   return (
     <ViewportPortal>
       {cols.map(([x, col]) => {
+        const ys = col!.map((n) => n.position.y),
+          top = Math.min(...ys) - 62;
         const stages = new Set(
           col!.map((n) =>
             n.type === "VALIDATION" && title(n).startsWith("Check ")
               ? title(n).slice(6) === "email"
                 ? "Customer"
                 : "Amount"
-              : phase(n.type),
+              : n.id === "results" && n.type === "JSON_MAPPER"
+                ? "Output"
+                : phase(n.type),
           ),
         );
         return (
           <div
             key={x}
             className="lane"
-            style={{ left: +x - 18, top, height: Math.max(...ys) - top + 170 }}
+            style={{ left: +x - 18, top, height: Math.max(...ys) - top + 143 }}
           >
             {stages.size === 1 ? [...stages][0] : "Actions"}
           </div>
@@ -424,15 +589,23 @@ export function Diagram({
           </small>
           <h2>{g.name}</h2>
           <p>
-            {summaries[g.name] ||
-              "Select a step to inspect its configuration and outgoing routes."}
+            {warning.startsWith("Partial") ||
+            warning.startsWith("Local adaptation")
+              ? warning.split(". ")[0] + "."
+              : summaries[g.name] ||
+                "Select a step to inspect its configuration and outgoing routes."}
           </p>
         </div>
         <div className="mapBoard">
           <ReactFlow
             nodes={g.nodes.map((v, i) => ({
               id: v.id,
-              data: v,
+              data: {
+                ...v,
+                previewOnly: !g.edges.some(
+                  (e) => e.source === v.id && e.sourceHandle === "error",
+                ),
+              },
               position: v.position,
               type: "block",
               selected: i === index,
@@ -445,7 +618,7 @@ export function Diagram({
             deleteKeyCode={null}
             minZoom={0.08}
             fitView
-            fitViewOptions={{ maxZoom: 1, padding: 0.13 }}
+            fitViewOptions={{ maxZoom: 1.08, padding: 0.12 }}
             onNodeClick={(_, v) =>
               pick(g.nodes.findIndex((x) => x.id === v.id))
             }
@@ -480,7 +653,8 @@ export function Diagram({
             .filter((e) => e.source === n.id)
             .map((e) => (
               <div key={e.id}>
-                {e.sourceHandle || "success"} → {e.target}
+                {e.sourceHandle || "success"} →{" "}
+                {title(g.nodes.find((v) => v.id === e.target)!)}
               </div>
             ))}
           {back && suggestions.length > 0 && (

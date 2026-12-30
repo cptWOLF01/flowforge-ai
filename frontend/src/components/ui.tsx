@@ -2,6 +2,15 @@ import { useState, useEffect, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Workflow,
+  TextCursorInput,
+  Replace,
+  ListOrdered,
+  Calculator,
+  Binary,
+  CalendarDays,
+  Combine,
+  FileText,
+  ListChecks,
   ShieldCheck,
   ListFilter,
   ScrollText,
@@ -29,6 +38,20 @@ import {
 } from "lucide-react";
 import { label, pretty, type Row } from "../api";
 export function symbolFor(type: string): [typeof Workflow, string] {
+  const transform: Record<string, typeof Workflow> = {
+    TEXT_SPLIT: Split,
+    TEXT_JOIN: Combine,
+    TEXT_REPLACE: Replace,
+    COUNT_ITEMS: ListOrdered,
+    LIST_ITEM: ListChecks,
+    ROUND_NUMBER: Calculator,
+    BASE64_ENCODE: Binary,
+    DATE_FORMATTER: CalendarDays,
+    TEXT_FORMATTER: FileText,
+    REMOVE_DUPLICATES: ListChecks,
+    JSON_MAPPER: TextCursorInput,
+  };
+  if (transform[type]) return [transform[type], "sky"];
   if (type === "SLACK_WEBHOOK") return [Hash, "sky"];
   if (type === "VALIDATION") return [ShieldCheck, "sky"];
   if (type === "LOG") return [ScrollText, "slate"];
