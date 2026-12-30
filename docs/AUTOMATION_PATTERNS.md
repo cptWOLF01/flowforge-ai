@@ -9,10 +9,26 @@ Choose **Templates → Search full library**. Expand a result and preview it wit
 | Search mode | Coverage | Behavior |
 | --- | ---: | --- |
 | CONNECTED | 46 | Preserve the recorded main edges and IF ports using native nodes and sample configurations. |
-| PARTIAL | 48,741 | Show one result per combination of compatible actions among matches. There are 963 combinations before filtering. Run each included action once from a manual trigger. |
+| PARTIAL | 48,741 | Show one result per combination of compatible actions among matches. The preview distinguishes retained paths, suggested links and local adaptations. |
 | REFERENCE | 76,205 | Inspect available steps. No direct conversion. |
 
-The original 17,257 groups contribute 46 connected drafts and 8,850 partial matches. The remaining 8,361 lack a usable mapping. Connector aliases can change behavior. For example, a Gmail step becomes a sample SMTP send and an HTTP step becomes a local mock GET. Test uses simulated services. Configure real inputs and verify every external action before publishing. Partial starters omit all original control flow, including approvals. The connected mode preserves links only, since the index omits parameter values and trigger settings.
+The original 17,257 groups contribute 46 connected drafts and 8,850 partial matches. The remaining 8,361 lack a usable mapping. Connector aliases can change behavior. For example, a Gmail step becomes a sample SMTP send and an HTTP step becomes a local mock GET. Test uses simulated services. Configure real inputs and verify every external action before publishing. A partial workflow keeps the path reachable from a single supported trigger until a dependency is missing. Where no useful path can be retained, a partial starter uses manual input and proposes compatible data connections in action order. For example, a text splitter produces items for a counter. Unrelated actions stay separate. This fallback omits original approvals and rules. The connected mode preserves links only, since the index omits parameter values and trigger settings.
+
+## Local adaptations
+
+Search for `WorkflowBench choosefromlist count` and select **Distinct partial starters → Preview local adaptation**. Save with **Use draft**, open **Test**, and use this sample.
+
+```json
+{"trigger":{"items":["bus","train","flight","ferry"],"index":2},"mocks":{}}
+```
+
+The selection and count run in parallel. **Collect results** returns `{"selected":"flight","count":4}`. A negative, fractional or out-of-range index fails validation. The list is supplied by the user. No remote list is accessed.
+
+For the 45,502 previously unlinked rows, Flow Forge compiles the supported actions into 973 distinct graph structures. It can prepare messages, select a list item by zero-based index, extract a mock API response, feed compatible fields into other steps and merge branch outputs into a named JSON result. The diagrams describe the adaptation. They cannot recover missing source parameters, authorizations or business rules. Older saved workflows are unchanged.
+
+Of these rows, 24,974 use only local operations and 20,528 include an external connector. HTTP reads default to the demo endpoint. External services use mock responses during simulation. In these adaptations email and chat actions use a separate message field and require explicit confirmation. Live run input defaults to unconfirmed. Check recipients, allowed hosts, permissions and approval conditions before publishing.
+
+The catalog test executes the native registry and decision logic on each adaptation with synthetic values. Run `node tests/catalog.mjs` with `FORGE_TEST_LAB=1` against the isolated stack for the connected simulations and two live local list runs.
 
 ## Additional action index
 

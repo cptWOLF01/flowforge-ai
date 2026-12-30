@@ -132,11 +132,25 @@ Templates → Search full library covers 241,560 indexed examples grouped into 1
 | WorkflowBench | 0 | 39,891 | 67,844 |
 | Total | 46 | 48,741 | 76,205 |
 
-All 46 connected drafts passed local worker simulations with mock services. These drafts preserve recorded main routes and use sample configuration. Partial conversion supplies a manual trigger with independent actions and omits original conditions, triggers and links. The distinct partial starter filter groups repeated matches into 963 action combinations. No conversion is a guarantee of live provider behavior. Nine curated templates remain available separately.
+All 46 connected drafts passed local worker simulations with mock services. These drafts preserve recorded main routes and use sample configuration. Partial conversion keeps supported paths reachable from one recorded trigger. Where the recorded path cannot be used, manual starters suggest links between compatible outputs and inputs and label them in the preview. The distinct partial starter filter groups repeated matches into 1,365 action combinations. No conversion is a guarantee of live provider behavior. Nine curated templates remain available separately.
 
 The Java audit validates every converted graph, exercises individual actions using synthetic inputs and mocks, and checks six new local operations. Qwen can use a validated routing example when the requested operations match. Generation preserves explicitly named separators for a single split and supplies data operation instructions selectively. The model weights are unchanged.
 
 Final local checks passed 39 Java tests, 2 frontend unit tests, 9 curated template runs, 46 connected simulations and 5 Qwen API output checks across 4 prompts. All 8 Chromium scenarios passed across batches. Registration hit the demo rate limit in the combined run and passed in isolation without changing limits. The first Qwen run chose the wrong split separator and produced an invalid mapper configuration. Both regressions passed after narrowing the extra instructions and preserving explicit separators. No real service credentials or AWS deployment were used.
+
+## Template diagram corrections
+
+Of 48,741 partial patterns, 720 retain a recorded path from a single trigger and 2,519 have suggested links between compatible fields. The other 45,502 are now offered as manual local adaptations with structured result mappings. Counts describe source patterns and include repeated draft shapes. The preview distinguishes inferred data links from retained paths. Previously saved drafts keep their original definitions and positions.
+
+The layout orders true and false branches by their output ports and centers joins. Browser testing verified that a saved split-and-count starter passed the actual array to the counter and returned 3 for `red,green,blue`. All 46 connected drafts passed simulation with mock services. This check does not establish live provider behavior.
+
+## Execution of previously unlinked starter patterns
+
+All 45,502 local adaptations passed the in-process catalog test using native executors and simulated external responses. These source rows produce 973 distinct graph structures. Of the rows, 24,974 use only local operations and 20,528 include at least one connector. The test uses sample data and does not verify the original third-party workflows. The 76,205 reference-only patterns are separate.
+
+The browser and workers verified list selection, counting and a named output assembled from two parallel branches. The isolated workers executed the published list workflow twice with different arrays and indices, without connector mocks. See [catalog behavior and sample input](docs/AUTOMATION_PATTERNS.md#local-adaptations).
+
+Final local verification passed 42 Java tests, 3 frontend unit tests, 8 browser scenarios across two batches, all 9 curated smoke runs and all 46 connected simulations. The automated checks used no paid API credentials or AWS deployment.
 
 ## Remaining boundaries
 
